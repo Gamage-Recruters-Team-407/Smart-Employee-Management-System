@@ -1,0 +1,37 @@
+name: Supabase Keepalive
+
+on:
+  schedule:
+    # Run every 3 days at 09:00 UTC so the Supabase Free project never hits
+    # the 7-day database inactivity auto-pause threshold.
+    - cron: '0 9 */3 * *'
+  workflow_dispatch:
+
+jobs:
+  ping-supabase:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase REST API
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "Error: SUPABASE_URL and SUPABASE_ANON_KEY repository secrets must be set."
+            exit 1
+          fi
+
+          BASE_URL="${SUPABASE_URL%/}"
+          STATUS=$(curl -sS -o /tmp/supabase_resp.txt -w "%{http_code}" \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
+            "$BASE_URL/rest/v1/keepalive?select=id&limit=1")
+
+          echo "HTTP status: $STATUS"
+          cat /tmp/supabase_resp.txt
+          echo ""
+
+          if [ "$STATUS" -lt 200 ] || [ "$STATUS" -ge 300 ]; then
+            echo "Keepalive ping failed with HTTP $STATUS"
+            exit 1
+          fi
