@@ -3,11 +3,9 @@ import dotenv from "dotenv";
 import cors from "cors";
 import compression from "compression";
 import path from "path";
-import http from "http";
 import { connectDB } from "./config/db.js";
 import { corsOptions } from "./config/corsConfig.js";
 import { registerRoutes } from "./routes/registerRoutes.js";
-import { initWebSocket } from "./services/websocketService.js";
 
 dotenv.config();
 
@@ -41,10 +39,7 @@ const startServer = async () => {
   try {
     await connectDB();
 
-    const server = http.createServer(app);
-    initWebSocket(server);
-
-    serverInstance = server.listen(PORT, HOST, () => {
+    serverInstance = app.listen(PORT, HOST, () => {
       console.log(`Server running on http://${HOST}:${PORT}`);
     });
 

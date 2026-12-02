@@ -10,6 +10,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.119.2",
     "axios": "^1.17.0",
     "chart.js": "^4.5.1",
     "date-fns": "^4.1.0",
@@ -20,9 +21,7 @@
     "react-dom": "^19.2.6",
     "react-hot-toast": "^2.6.1",
     "react-router-dom": "^7.15.1",
-    "socket.io-client": "^4.8.3",
-    "styled-jsx": "^5.1.7",
-    "worker-timers": "^8.0.34"
+    "styled-jsx": "^5.1.7"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

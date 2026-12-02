@@ -55,6 +55,25 @@ const userSchema = new mongoose.Schema(
       default: true,
     },
 
+    // Admin approval for new registrations
+    approvalStatus: {
+      type: String,
+      enum: ["pending", "approved", "rejected"],
+      default: "approved",
+      index: true,
+    },
+
+    approvedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    approvedAt: {
+      type: Date,
+      default: null,
+    },
+
     // Last login tracking
     lastLogin: {
       type: Date,

@@ -47,6 +47,14 @@ const attendanceSchema = new mongoose.Schema({
     type: [String],
     default: []
   },
+  // Completed breaks for the day, so start/end times survive a refresh.
+  breakHistory: [
+    {
+      type: { type: String, enum: ['breakfast', 'lunch', 'tea'] },
+      startedAt: { type: Date, default: null },
+      endedAt: { type: Date, default: null }
+    }
+  ],
   location: {
     type: String,
     default: 'Office'

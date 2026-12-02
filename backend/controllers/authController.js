@@ -4,8 +4,11 @@ import crypto from "crypto";
 import nodemailer from "nodemailer";
 
 import User from "../models/User.js";
-import { resolveEmployeeForAuthUser } from "../utils/employeeUserLink.js";
+import Employee from "../models/Employee.js";
+import { resolveEmployeeForAuthUser, findEmployeeByEmail } from "../utils/employeeUserLink.js";
 import { getJwtSecret } from "../utils/jwtSecret.js";
+import { userCache } from "../utils/cache.js";
+import { createNotificationForUser } from "./notificationController.js";
 
 const signToken = (id) =>
   jwt.sign({ id }, getJwtSecret(), {
@@ -196,9 +199,31 @@ const sendResetCodeEmail = async (email, code) => {
   }
 };
 
+const notifyAdminsOfPendingRegistration = async (newUser) => {
+  try {
+    const admins = await User.find({
+      role: "Admin",
+      approvalStatus: { $ne: "rejected" },
+    }).select("_id");
+
+    await Promise.all(
+      admins.map((admin) =>
+        createNotificationForUser({
+          userId: admin._id,
+          title: "New User Registration Pending Approval",
+          message: `${newUser.name} (${newUser.email}) has registered and is awaiting admin approval.`,
+          type: "system",
+        })
+      )
+    );
+  } catch (err) {
+    console.error("Failed to notify admins of pending registration:", err.message);
+  }
+};
+
 // ─── REGISTER USER ───────────────────────────────────────────────────────────
 export const registerUser = async (req, res) => {
-  const { name, email, password, role } = req.body;
+  const { name, email, password } = req.body;
 
   if (!name || !email || !password) {
     return res.status(400).json({
@@ -221,6 +246,16 @@ export const registerUser = async (req, res) => {
     });
 
     if (exists) {
+      if (exists.approvalStatus === "pending") {
+        return res.status(409).json({
+          message: "An account with that email is already registered and pending admin approval.",
+        });
+      }
+      if (exists.approvalStatus === "rejected") {
+        return res.status(409).json({
+          message: "Registration for this email was previously rejected. Please contact an administrator.",
+        });
+      }
       return res.status(409).json({
         message: "An account with that email already exists.",
       });
@@ -232,20 +267,22 @@ export const registerUser = async (req, res) => {
       name: String(name).trim(),
       email: normalizedEmail,
       password: hashed,
-      role: role || "Employee",
+      role: "Employee",
+      approvalStatus: "pending",
     });
 
-    await resolveEmployeeForAuthUser(user, { createIfMissing: true });
-
-    const token = signToken(user._id);
+    await notifyAdminsOfPendingRegistration(user);
 
     res.status(201).json({
-      token,
+      pendingApproval: true,
+      message:
+        "Registration submitted! Your account is pending admin approval. You can log in once an administrator approves your request.",
       user: {
         _id: user._id,
         name: user.name,
         email: user.email,
         role: user.role,
+        approvalStatus: user.approvalStatus,
       },
     });
   } catch (err) {
@@ -274,6 +311,15 @@ export const loginUser = async (req, res) => {
     }).select("+password");
 
     if (!user) {
+      // Check if employee exists without an active user account
+      const employee = await findEmployeeByEmail(normalizedEmail);
+      if (employee) {
+        return res.status(401).json({
+          message:
+            "Employee profile found, but a login password has not been set yet. Please click 'Forgot Password' to create your password.",
+        });
+      }
+
       return res.status(401).json({
         message: "Invalid email or password. Sign up first if you do not have an account.",
       });
@@ -290,6 +336,22 @@ export const loginUser = async (req, res) => {
     if (!match) {
       return res.status(401).json({
         message: "Invalid email or password.",
+      });
+    }
+
+    if (user.approvalStatus === "pending") {
+      return res.status(403).json({
+        code: "ACCOUNT_PENDING_APPROVAL",
+        message:
+          "Your account is pending admin approval. Please wait until an administrator approves your registration.",
+      });
+    }
+
+    if (user.approvalStatus === "rejected") {
+      return res.status(403).json({
+        code: "ACCOUNT_REJECTED",
+        message:
+          "Your registration request was rejected by an administrator.",
       });
     }
 
@@ -363,9 +425,33 @@ export const forgotPassword = async (req, res) => {
   try {
     const normalizedEmail = String(email).toLowerCase().trim();
     
-    const user = await User.findOne({
+    let user = await User.findOne({
       email: normalizedEmail,
     });
+
+    // Fallback: If not found in User collection, check Employee collection
+    if (!user) {
+      const employee = await findEmployeeByEmail(normalizedEmail);
+      if (employee) {
+        console.log(`ℹ️ Found employee record for ${normalizedEmail}. Creating user account on the fly.`);
+        const fullName =
+          `${employee.firstName || ""} ${employee.lastName || ""}`.trim() || employee.email;
+        const tempPassword = crypto.randomBytes(16).toString("hex");
+        const hashedPassword = await bcrypt.hash(tempPassword, 12);
+
+        user = await User.create({
+          name: fullName,
+          email: normalizedEmail,
+          password: hashedPassword,
+          role: employee.role || "Employee",
+          isVerified: true,
+        });
+
+        employee.userId = user._id;
+        await employee.save();
+        console.log(`✅ Linked new user account (${user._id}) to employee (${employee.employeeId || employee._id})`);
+      }
+    }
 
     // Always return success for security
     if (!user) {
@@ -584,6 +670,178 @@ export const resetPasswordByToken = async (req, res) => {
     console.error("Reset token error:", err);
     res.status(500).json({
       message: "Server error. Please try again.",
+    });
+  }
+};
+
+// ─── ADMIN: LIST REGISTRATIONS ──────────────────────────────────────────────
+export const getRegistrations = async (req, res) => {
+  try {
+    const { status, search } = req.query;
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 10));
+    const skip = (page - 1) * limit;
+
+    const filter = {};
+    if (status && ["pending", "approved", "rejected"].includes(status)) {
+      filter.approvalStatus = status;
+    }
+
+    if (search && String(search).trim()) {
+      const escaped = String(search)
+        .trim()
+        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const regex = new RegExp(escaped, "i");
+      filter.$or = [{ name: regex }, { email: regex }];
+    }
+
+    const [users, totalCount, pendingCount, approvedCount, rejectedCount] = await Promise.all([
+      User.find(filter)
+        .select("-password -resetPasswordToken -resetPasswordExpire")
+        .populate("approvedBy", "name email")
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      User.countDocuments(filter),
+      User.countDocuments({ approvalStatus: "pending" }),
+      User.countDocuments({ approvalStatus: "approved" }),
+      User.countDocuments({ approvalStatus: "rejected" }),
+    ]);
+
+    const totalPages = Math.max(1, Math.ceil(totalCount / limit));
+
+    res.status(200).json({
+      success: true,
+      data: users,
+      pagination: {
+        page,
+        limit,
+        totalCount,
+        totalPages,
+      },
+      counts: {
+        pending: pendingCount,
+        approved: approvedCount,
+        rejected: rejectedCount,
+      },
+    });
+  } catch (err) {
+    console.error("Get registrations error:", err);
+    res.status(500).json({
+      success: false,
+      message: "Failed to fetch registrations.",
+    });
+  }
+};
+
+// ─── ADMIN: PENDING REGISTRATIONS COUNT ─────────────────────────────────────
+export const getPendingRegistrationsCount = async (_req, res) => {
+  try {
+    const pendingCount = await User.countDocuments({ approvalStatus: "pending" });
+    res.status(200).json({
+      success: true,
+      pendingCount,
+    });
+  } catch (err) {
+    console.error("Get pending registrations count error:", err);
+    res.status(500).json({
+      success: false,
+      message: "Failed to fetch pending registrations count.",
+    });
+  }
+};
+
+// ─── ADMIN: APPROVE REGISTRATION ────────────────────────────────────────────
+export const approveRegistration = async (req, res) => {
+  try {
+    const user = await User.findById(req.params.id);
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found.",
+      });
+    }
+
+    user.approvalStatus = "approved";
+    user.approvedBy = req.user._id;
+    user.approvedAt = new Date();
+    await user.save();
+
+    userCache.delete(`user:${user._id}`);
+
+    await resolveEmployeeForAuthUser(user, { createIfMissing: true });
+
+    await createNotificationForUser({
+      userId: user._id,
+      title: "Account Approved",
+      message: "Your SEMS registration has been approved by an administrator. You can now log in.",
+      type: "system",
+    });
+
+    res.status(200).json({
+      success: true,
+      message: `${user.name} has been approved and can now log in.`,
+      data: {
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        approvalStatus: user.approvalStatus,
+        approvedAt: user.approvedAt,
+      },
+    });
+  } catch (err) {
+    console.error("Approve registration error:", err);
+    res.status(500).json({
+      success: false,
+      message: "Failed to approve registration.",
+    });
+  }
+};
+
+// ─── ADMIN: REJECT REGISTRATION ─────────────────────────────────────────────
+export const rejectRegistration = async (req, res) => {
+  try {
+    const user = await User.findById(req.params.id);
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found.",
+      });
+    }
+
+    if (String(user._id) === String(req.user._id)) {
+      return res.status(400).json({
+        success: false,
+        message: "You cannot reject your own account.",
+      });
+    }
+
+    user.approvalStatus = "rejected";
+    user.approvedBy = req.user._id;
+    user.approvedAt = new Date();
+    await user.save();
+
+    userCache.delete(`user:${user._id}`);
+
+    res.status(200).json({
+      success: true,
+      message: `${user.name}'s registration has been rejected.`,
+      data: {
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        approvalStatus: user.approvalStatus,
+        approvedAt: user.approvedAt,
+      },
+    });
+  } catch (err) {
+    console.error("Reject registration error:", err);
+    res.status(500).json({
+      success: false,
+      message: "Failed to reject registration.",
     });
   }
 };

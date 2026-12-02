@@ -1,21 +1,18 @@
 /**
  * app.js — Vercel serverless entry point
  *
- * This file mirrors the routes and middleware from server.js so that every
- * API endpoint works identically on Vercel.  It also creates an HTTP server
- * with Socket.IO attached so Vercel Fluid Compute can serve WebSocket
- * upgrade requests.
+ * Mirrors the routes and middleware from server.js so every API endpoint works
+ * identically on Vercel. Live presence is handled by Supabase Realtime in the
+ * browser, so the backend no longer hosts a WebSocket server.
  */
 import express from "express";
 import cors from "cors";
 import compression from "compression";
 import path from "path";
-import http from "http";
 import { fileURLToPath } from "url";
 import { connectDB } from "./config/db.js";
 import { corsOptions } from "./config/corsConfig.js";
 import { registerRoutes } from "./routes/registerRoutes.js";
-import { initWebSocket } from "./services/websocketService.js";
 
 // ── Express app ─────────────────────────────────────────────────────────────
 const app = express();
@@ -54,12 +51,8 @@ app.use(async (req, res, next) => {
 // ── Register all API & OAuth routes ─────────────────────────────────────────
 registerRoutes(app);
 
-// ── HTTP server + Socket.IO  ─────────────────────────────────────────────────
-const server = http.createServer(app);
-initWebSocket(server);
-
 // ── Connect to MongoDB once on cold start ───────────────────────────────────
 connectDB().catch((err) => console.error("MongoDB connection error:", err));
 
-// Export the HTTP server so Vercel can handle WebSocket upgrades
-export default server;
+// Export the Express app as the serverless handler.
+export default app;

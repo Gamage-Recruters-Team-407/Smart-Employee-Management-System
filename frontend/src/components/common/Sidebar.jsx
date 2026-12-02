@@ -8,9 +8,9 @@ import {
   Clock,
   Calendar,
   DollarSign,
-  Award,
   Bell,
   CheckSquare,
+  UserCheck,
   X,
 } from "lucide-react";
 
@@ -18,7 +18,7 @@ const Sidebar = ({ isOpen, onClose, toggle }) => {
   const location = useLocation();
   const { user } = useAuth();
   const { canManageTasks } = useTaskCapabilities();
-  const { unreadNotifications, activeTasks } = useBadges();
+  const { unreadNotifications, activeTasks, pendingRegistrations } = useBadges();
 
   const handleClose = () => {
     if (onClose) {
@@ -52,13 +52,16 @@ const Sidebar = ({ isOpen, onClose, toggle }) => {
       ? [{ icon: Users, label: "Employees", path: "/employees" }]
       : []),
 
+    ...(user?.role === "Admin"
+      ? [{ icon: UserCheck, label: "Approvals", path: "/registrations" }]
+      : []),
+
     ...(user?.role !== "Employee"
       ? [{ icon: Clock, label: "Attendance", path: "/attendance" }]
       : []),
 
     { icon: Calendar, label: "Leaves", path: "/leaves" },
     { icon: DollarSign, label: "Payroll", path: "/payroll" },
-    { icon: Award, label: "Performance", path: "/performance" },
     ...taskNavItems,
     { icon: Bell, label: "Notifications", path: "/notifications" },
   ];
@@ -151,6 +154,12 @@ const Sidebar = ({ isOpen, onClose, toggle }) => {
                         activeTasks > 0 && (
                           <span className="inline-flex items-center justify-center min-w-[20px] h-[20px] px-1.5 rounded-full bg-red-500 text-white text-[11px] font-bold leading-none">
                             {activeTasks}
+                          </span>
+                        )}
+                      {item.label === "Approvals" &&
+                        pendingRegistrations > 0 && (
+                          <span className="inline-flex items-center justify-center min-w-[20px] h-[20px] px-1.5 rounded-full bg-amber-500 text-white text-[11px] font-bold leading-none">
+                            {pendingRegistrations}
                           </span>
                         )}
                     </div>

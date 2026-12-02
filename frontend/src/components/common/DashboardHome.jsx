@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useAuth } from "../../context/AuthContext";
-import { useSocket } from "../../context/SocketContext";
+import { usePresence } from "../../context/PresenceContext";
 import { useEmployeeProfile } from "../../hooks/useEmployeeProfile";
 import {
   User, Briefcase, Award, Clock, Coffee, Utensils,
@@ -22,7 +22,8 @@ const displayValue = (loading, value) => {
 
 const DashboardHome = () => {
   const { user } = useAuth();
-  const { breakStatus, fetchBreakStatus, statusLoading, onlineStatus } = useSocket();
+  const { breakStatus, onlineStatus } = usePresence();
+  const statusLoading = false;
   const { employee, loading, error, displayName } = useEmployeeProfile({
     enabled: user?.role === "Employee",
   });
@@ -87,14 +88,14 @@ const DashboardHome = () => {
     // ── Leave override 2: employee.status DB field ─────────────────────
     // Backend ෙකෙ getEmployeeById ෙකෙ DB status "On Leave" ලෙස set කරනවා
     if (employee?.status === 'On Leave') return 'On Leave';
+    // PresenceContext keeps this in sync on login, break start/end and refresh.
+    if (onlineStatus && onlineStatus !== 'Offline') {
+      return onlineStatus;
+    }
     if (breakStatus?.isOnBreak && breakStatus?.currentBreak) {
       return breakStatus.currentBreak.label;
     }
-    if (breakStatus?.onlineStatus) {
-      return breakStatus.onlineStatus;
-    }
-    // Use the real-time socket status (defaults to "Offline" until check-in)
-    return onlineStatus || 'Offline';
+    return onlineStatus || breakStatus?.onlineStatus || 'Offline';
   };
 
   const getStatusColor = (status) => {

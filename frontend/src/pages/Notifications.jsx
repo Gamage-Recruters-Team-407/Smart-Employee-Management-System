@@ -31,7 +31,6 @@ import {
   downloadPayslipPdf,
   downloadAttendanceReportPdf,
   downloadLeaveReportPdf,
-  downloadPerformanceReportPdf,
 } from "../services/pdfApi";
 
 const TYPE_STYLES = {
@@ -579,49 +578,6 @@ const ReportsPanel = ({
             </button>
           </div>
         </TiltCard>
-
-        <TiltCard>
-          <div className="h-full flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-lg bg-zinc-100 flex items-center justify-center">
-                    <BarChart3 size={16} className="text-zinc-700" />
-                  </div>
-                  <div>
-                    <h3 className="text-[15px] font-semibold text-zinc-900 leading-none">
-                      Performance Index
-                    </h3>
-                    <p className="text-[12px] text-zinc-400 mt-1">
-                      Appraisal Ledger
-                    </p>
-                  </div>
-                </div>
-                <span className="text-[11.5px] font-medium bg-zinc-100 text-zinc-600 px-2 py-0.5 rounded-md">
-                  Admin
-                </span>
-              </div>
-              <p className="text-[13.5px] text-zinc-500 leading-relaxed mb-6">
-                Aggregate indices, goals metrics, peer-review progress, and
-                standard benchmark scores.
-              </p>
-            </div>
-
-            <button
-              type="button"
-              disabled={pdfLoading === "performance"}
-              onClick={() =>
-                handlePdfDownload("performance", downloadPerformanceReportPdf)
-              }
-              className="w-full flex items-center justify-center gap-2 bg-indigo-50 border border-indigo-100 hover:bg-indigo-100 text-indigo-600 px-3 py-2 rounded-lg text-[14px] font-medium transition-all disabled:opacity-50"
-            >
-              <Download size={14} />
-              {pdfLoading === "performance"
-                ? "Compiling..."
-                : "Download Full PDF"}
-            </button>
-          </div>
-        </TiltCard>
       </div>
     </motion.div>
   );
@@ -1013,12 +969,6 @@ const Notifications = () => {
 
   useEffect(() => {
     fetchNotifications();
-
-    const handleSocketUpdate = () => {
-      fetchNotifications();
-    };
-    window.addEventListener("socket-badge-update", handleSocketUpdate);
-    return () => window.removeEventListener("socket-badge-update", handleSocketUpdate);
   }, [fetchNotifications]);
 
   useEffect(() => {

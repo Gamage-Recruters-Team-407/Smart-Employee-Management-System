@@ -238,6 +238,11 @@ export const AuthProvider = ({ children }) => {
 
     try {
       const data = await authService.register({ name, email, password });
+
+      if (data?.pendingApproval || !data?.token) {
+        return data;
+      }
+
       const authUser = data?.user || data;
 
       // Store the token immediately so subsequent API calls have the Authorization header

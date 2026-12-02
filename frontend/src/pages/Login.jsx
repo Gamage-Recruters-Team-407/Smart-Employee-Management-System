@@ -9,6 +9,8 @@ const GOOGLE_ERROR_MESSAGES = {
   google_invalid_state: "Google sign-in session expired. Please try again.",
   google_auth_failed: "Google sign-in failed. Please check Vercel environment variables or Google Cloud credentials.",
   google_not_configured: "Google sign-in is not configured on the server environment variables (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET missing).",
+  pending_approval: "Your account is pending admin approval. You can log in once an administrator approves your registration.",
+  account_rejected: "Your registration request was rejected by an administrator.",
 };
 
 const Login = () => {
@@ -16,6 +18,7 @@ const Login = () => {
   const [activeTab, setActiveTab] = useState("signin");
   const [searchParams] = useSearchParams();
   const [urlError, setUrlError] = useState(null);
+  const [pendingNotice, setPendingNotice] = useState(null);
 
   // AuthContext methods
   const { login, register, loading, error, isAuthenticated, clearError } = useAuth();
@@ -37,13 +40,23 @@ const Login = () => {
   }, [isAuthenticated, navigate, location]);
 
   const handleSubmit = async (data) => {
+    setPendingNotice(null);
     try {
       if (activeTab === "signup") {
         if (register) {
-          await register(data.name, data.email, data.password);
+          const result = await register(data.name, data.email, data.password);
+          if (result?.pendingApproval || !result?.token) {
+            setPendingNotice(
+              result?.message ||
+                "Registration submitted! Your account is pending admin approval. You can log in once an administrator approves your request."
+            );
+            setActiveTab("signin");
+            return;
+          }
         } else {
           console.log("Register function details:", data);
           alert("Register function is not connected to AuthContext yet!");
+          return;
         }
       } else {
         await login(data.email, data.password, data.rememberMe);
@@ -58,11 +71,13 @@ const Login = () => {
 
   const handleGoogleSignUp = () => {
     clearError();
+    setPendingNotice(null);
     window.location.assign(getGoogleAuthStartUrl());
   };
 
   const handleTabChange = (tab) => {
     setActiveTab(tab);
+    setPendingNotice(null);
     clearError(); // Clear old API errors on tab change
   };
 
@@ -148,6 +163,14 @@ const Login = () => {
               Register / Sign Up
             </button>
           </div>
+
+          {/* Pending Approval Notice */}
+          {pendingNotice && (
+            <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+              <p className="font-semibold">Approval Required</p>
+              <p className="mt-1 text-xs leading-relaxed text-amber-700">{pendingNotice}</p>
+            </div>
+          )}
 
           {/* Reusable LoginForm */}
           <AuthForm

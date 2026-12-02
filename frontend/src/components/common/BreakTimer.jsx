@@ -1,41 +1,49 @@
 // components/common/BreakTimer.jsx
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Clock, Coffee, Utensils, Moon, Bell, Play, Pause } from 'lucide-react';
+import { Clock, Coffee, Utensils, Moon, Bell } from 'lucide-react';
 import API from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
-import { useEmployeeProfile } from '../../hooks/useEmployeeProfile';
 import audioService from './AudioService';
+import { usePresence } from '../../context/PresenceContext';
+import {
+  BREAK_DURATIONS_MINUTES,
+  BREAK_LABELS,
+  computeAvailableBreaks,
+  computeBreakEndTimestamp,
+  computeRemainingSecondsFromEnd,
+} from '../../config/breakConfig';
 
-// Break configuration
+// Break schedule / presentation. Labels and durations come from the shared
+// config so the frontend and backend business rules cannot drift apart.
 const BREAK_CONFIG = {
   breakfast: {
-    label: 'Breakfast',
+    label: BREAK_LABELS.breakfast,
     icon: Coffee,
     iconColor: 'text-amber-600',
     bgColor: 'bg-amber-50 border-amber-200',
     buttonColor: 'bg-amber-500 hover:bg-amber-600',
-    duration: 15,
+    duration: BREAK_DURATIONS_MINUTES.breakfast,
     start: { hours: 10, minutes: 0 },
     end: { hours: 11, minutes: 0 }
   },
   lunch: {
-    label: 'Lunch',
+    label: BREAK_LABELS.lunch,
     icon: Utensils,
     iconColor: 'text-orange-600',
     bgColor: 'bg-orange-50 border-orange-200',
     buttonColor: 'bg-orange-500 hover:bg-orange-600',
-    duration: 60,
+    duration: BREAK_DURATIONS_MINUTES.lunch,
     start: { hours: 12, minutes: 30 },
     end: { hours: 14, minutes: 30 }
   },
   tea: {
-    label: 'Tea Time',
+    label: BREAK_LABELS.tea,
     icon: Moon,
     iconColor: 'text-blue-600',
     bgColor: 'bg-blue-50 border-blue-200',
     buttonColor: 'bg-blue-500 hover:bg-blue-600',
-    duration: 15,
+    duration: BREAK_DURATIONS_MINUTES.tea,
     start: { hours: 15, minutes: 0 },
     end: { hours: 16, minutes: 0 }
   }
@@ -43,10 +51,11 @@ const BREAK_CONFIG = {
 
 const BreakTimer = () => {
   const { user } = useAuth();
-  const { employee } = useEmployeeProfile({ enabled: user?.role === "Employee" });
+  const { trackBreakStart, trackBreakEnd } = usePresence();
   
   // ─── STATE ──────────────────────────────────────────────────────────────
   const [availableBreaks, setAvailableBreaks] = useState([]);
+  const [takenBreaks, setTakenBreaks] = useState([]);
   const [currentBreak, setCurrentBreak] = useState(null);
   const [isOnBreak, setIsOnBreak] = useState(false);
   const [remainingSeconds, setRemainingSeconds] = useState(0);
@@ -70,6 +79,7 @@ const BreakTimer = () => {
   const userRef = useRef(null);
   const startTimerRef = useRef(null);
   const autoEndBreakRef = useRef(null);
+  const breakEndAtMsRef = useRef(null);
 
   useEffect(() => {
     soundEnabledRef.current = soundEnabled;
@@ -89,7 +99,13 @@ const BreakTimer = () => {
       
       console.log('📡 Break Status Response:', data);
       
-      setAvailableBreaks(data.availableBreaks || []);
+      const nextTaken = Array.isArray(data.takenBreaks) ? data.takenBreaks : [];
+      setTakenBreaks(nextTaken);
+      setAvailableBreaks(
+        Array.isArray(data.availableBreaks)
+          ? data.availableBreaks
+          : computeAvailableBreaks(nextTaken, data.currentBreak?.type || null)
+      );
       
       if (data.isOnBreak && data.currentBreak) {
         const breakConfig = BREAK_CONFIG[data.currentBreak.type];
@@ -106,6 +122,7 @@ const BreakTimer = () => {
           startTime: data.currentBreak.startTime || new Date()
         });
         setIsOnBreak(true);
+        breakEndAtMsRef.current = Date.now() + remaining * 1000;
         setRemainingSeconds(remaining);
         setIsBreakEnding(remaining <= 10);
         breakStartNotifiedRef.current = true;
@@ -119,6 +136,7 @@ const BreakTimer = () => {
       } else {
         console.log('❌ Not on break');
         setIsOnBreak(false);
+        breakEndAtMsRef.current = null;
         setCurrentBreak(null);
         setRemainingSeconds(0);
         setIsBreakEnding(false);
@@ -171,6 +189,7 @@ const BreakTimer = () => {
       setTimeout(() => setShowBreakAlert(false), 5000);
       
       setIsOnBreak(false);
+      breakEndAtMsRef.current = null;
       setCurrentBreak(null);
       setRemainingSeconds(0);
       setIsBreakEnding(false);
@@ -180,9 +199,8 @@ const BreakTimer = () => {
         timerIntervalRef.current = null;
       }
       
-      if (window.socket) {
-        window.socket.emit('break-ended', { employeeId: employee?.employeeId });
-      }
+      // Notify Supabase Presence that the employee is back online
+      trackBreakEnd();
       
     } catch (err) {
       console.error('Failed to auto end break:', err);
@@ -190,10 +208,11 @@ const BreakTimer = () => {
     }
   };
 
-  // Store autoEndBreak in ref
+  // Store autoEndBreak in a ref so the timer interval always sees the latest
+  // version without restarting the interval.
   useEffect(() => {
     autoEndBreakRef.current = autoEndBreak;
-  }, []);
+  });
 
   // ─── TIMER LOGIC ─────────────────────────────────────────────────────
   const startTimer = () => {
@@ -210,8 +229,13 @@ const BreakTimer = () => {
         return;
       }
       
-      setRemainingSeconds(prev => {
-        const newRemaining = (prev !== null && prev > 0) ? prev - 1 : 0;
+      setRemainingSeconds((prev) => {
+        const newRemaining =
+          breakEndAtMsRef.current !== null
+            ? computeRemainingSecondsFromEnd(breakEndAtMsRef.current)
+            : prev !== null && prev > 0
+              ? prev - 1
+              : 0;
         
         setIsBreakEnding(newRemaining <= 10 && newRemaining > 0);
         
@@ -231,12 +255,8 @@ const BreakTimer = () => {
           }
         }
         
-        if (window.socket) {
-          window.socket.emit('break-update', {
-            employeeId: employee?.employeeId,
-            remainingSeconds: newRemaining
-          });
-        }
+        // No per-second network messages. The admin dashboard computes elapsed
+        // time locally from the breakStartedAt timestamp in Presence.
         
         return newRemaining;
       });
@@ -282,6 +302,9 @@ const BreakTimer = () => {
       
       setIsOnBreak(true);
       setIsBreakEnding(false);
+      breakEndAtMsRef.current = computeBreakEndTimestamp(remaining);
+      setTakenBreaks((prev) => (prev.includes(breakType) ? prev : [...prev, breakType]));
+      setAvailableBreaks((prev) => prev.filter((b) => b.type !== breakType));
       setCurrentBreak({
         type: breakType,
         label: breakLabel,
@@ -297,14 +320,13 @@ const BreakTimer = () => {
         startTimerRef.current();
       }
       
-      if (window.socket) {
-        window.socket.emit('break-started', {
-          employeeId: employee?.employeeId,
-          breakType,
-          breakLabel,
-          remainingSeconds: remaining
-        });
-      }
+      // Notify Supabase Presence: employee is on break.
+      // Prefer the backend start time so admin timers match the database.
+      const breakStartedAt =
+        data?.attendance?.breakStartTime ||
+        data?.breakStartTime ||
+        new Date().toISOString();
+      trackBreakStart(breakType, breakStartedAt);
       
     } catch (err) {
       console.error('Failed to start break:', err);
@@ -342,6 +364,7 @@ const BreakTimer = () => {
       setTimeout(() => setShowBreakAlert(false), 5000);
       
       setIsOnBreak(false);
+      breakEndAtMsRef.current = null;
       setCurrentBreak(null);
       setRemainingSeconds(0);
       setIsBreakEnding(false);
@@ -351,9 +374,8 @@ const BreakTimer = () => {
         timerIntervalRef.current = null;
       }
       
-      if (window.socket) {
-        window.socket.emit('break-ended', { employeeId: employee?.employeeId });
-      }
+      // Notify Supabase Presence: employee is back online
+      trackBreakEnd();
       
     } catch (err) {
       console.error('Failed to end break:', err);
@@ -369,31 +391,29 @@ const BreakTimer = () => {
   // ─── EFFECT: INITIALIZE ──────────────────────────────────────────────────
   useEffect(() => {
     isMountedRef.current = true;
-    
-    if (!isInitializedRef.current) {
-      isInitializedRef.current = true;
-      const timerId = setTimeout(() => {
-        if (isMountedRef.current && fetchBreakStatusRef.current) {
-          fetchBreakStatusRef.current();
-        }
-      }, 0);
-      
-      return () => clearTimeout(timerId);
-    }
-  }, []);
+    isInitializedRef.current = true;
 
-  // ─── EFFECT: POLLING INTERVAL ──────────────────────────────────────────
-  useEffect(() => {
-    const interval = setInterval(() => {
-      if (isMountedRef.current && fetchBreakStatusRef.current && !isOnBreak) {
+    const timerId = setTimeout(() => {
+      if (isMountedRef.current && fetchBreakStatusRef.current) {
         fetchBreakStatusRef.current();
       }
+    }, 0);
+
+    return () => clearTimeout(timerId);
+  }, []);
+
+      // Refresh available breaks locally every 30s without hitting the backend.
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (isMountedRef.current && !isOnBreak) {
+        setAvailableBreaks(computeAvailableBreaks(takenBreaks, null));
+      }
     }, 30000);
-    
+
     return () => {
       clearInterval(interval);
     };
-  }, [isOnBreak]);
+  }, [isOnBreak, takenBreaks]);
 
   // ─── EFFECT: START TIMER IF ON BREAK ────────────────────────────────
   useEffect(() => {

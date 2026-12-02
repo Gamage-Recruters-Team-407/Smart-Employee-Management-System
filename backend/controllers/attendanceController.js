@@ -1,7 +1,9 @@
 import Attendance from '../models/Attendance.js';
 import Employee from '../models/Employee.js';
 import { getEmployeeIdForRequest } from '../utils/employeeUserLink.js';
-import { notifyAdminAttendanceUpdate } from '../services/websocketService.js';
+
+// Live presence is published by the browser through Supabase Realtime.
+// These controllers only persist attendance/break data; they do not emit events.
 
 // ─── BREAK CONFIGURATION ──────────────────────────────────────────────────
 const BREAK_CONFIG = {
@@ -148,8 +150,8 @@ const getCurrentTimeString = () => {
 
 // ─── COMPUTE ONLINE STATUS FROM DB RECORD ────────────────────────────────
 // Logic: If checked in and NOT checked out → Online (or Break).
-// This is the single source of truth so that background tab sleep,
-// socket drops, and health-check pings never cause false "Offline" readings.
+// This is the database fallback so background tab sleep and stale clients
+// never cause false "Offline" readings in report endpoints.
 const computeOnlineStatus = (record) => {
   if (!record?.checkInTime) return 'Offline';
   if (record?.checkOutTime) return 'Offline';
@@ -188,7 +190,7 @@ export const getTodayAttendance = async (req, res) => {
       });
     }
 
-    // Always compute onlineStatus from DB fields so socket drops don't matter
+    // Always compute onlineStatus from DB fields for this report endpoint.
     attendance.onlineStatus = computeOnlineStatus(attendance);
 
     res.status(200).json({
@@ -269,16 +271,6 @@ export const checkIn = async (req, res) => {
 
     await attendance.save();
     await attendance.populate('employee', 'firstName lastName employeeId');
-
-    notifyAdminAttendanceUpdate({
-      employeeId: attendance.employee?.employeeId,
-      employeeObjId: attendance.employee?._id,
-      onlineStatus: attendance.onlineStatus,
-      breakType: attendance.breakType || null,
-      status: attendance.status,
-      checkInTime: attendance.checkInTime || null,
-      checkOutTime: attendance.checkOutTime || null
-    });
 
     res.status(200).json({
       success: true,
@@ -409,16 +401,6 @@ export const markAttendance = async (req, res) => {
     await attendance.save();
     await attendance.populate('employee', 'firstName lastName employeeId');
 
-    notifyAdminAttendanceUpdate({
-      employeeId: attendance.employee?.employeeId,
-      employeeObjId: attendance.employee?._id,
-      onlineStatus: attendance.onlineStatus,
-      breakType: attendance.breakType || null,
-      status: attendance.status,
-      checkInTime: attendance.checkInTime || null,
-      checkOutTime: attendance.checkOutTime || null
-    });
-
     res.status(200).json({
       success: true,
       message: 'Attendance marked successfully',
@@ -505,16 +487,6 @@ export const startBreak = async (req, res) => {
     await attendance.save();
     await attendance.populate('employee', 'firstName lastName employeeId');
 
-    notifyAdminAttendanceUpdate({
-      employeeId: attendance.employee?.employeeId,
-      employeeObjId: attendance.employee?._id,
-      onlineStatus: breakLabel,
-      breakType: breakType,
-      status: attendance.status,
-      checkInTime: attendance.checkInTime || null,
-      checkOutTime: attendance.checkOutTime || null
-    });
-
     res.status(200).json({
       success: true,
       message: `${breakLabel} break started`,
@@ -560,6 +532,14 @@ export const endBreak = async (req, res) => {
       });
     }
 
+    // Keep the start/end pair so the timer can be audited later.
+    if (!attendance.breakHistory) attendance.breakHistory = [];
+    attendance.breakHistory.push({
+      type: attendance.breakType,
+      startedAt: attendance.breakStartTime,
+      endedAt: new Date()
+    });
+
     attendance.onlineStatus = 'Online';
     attendance.breakType = null;
     attendance.breakStartTime = null;
@@ -567,16 +547,6 @@ export const endBreak = async (req, res) => {
 
     await attendance.save();
     await attendance.populate('employee', 'firstName lastName employeeId');
-
-    notifyAdminAttendanceUpdate({
-      employeeId: attendance.employee?.employeeId,
-      employeeObjId: attendance.employee?._id,
-      onlineStatus: 'Online',
-      breakType: null,
-      status: attendance.status,
-      checkInTime: attendance.checkInTime || null,
-      checkOutTime: attendance.checkOutTime || null
-    });
 
     res.status(200).json({
       success: true,
@@ -603,7 +573,7 @@ export const getBreakRemaining = async (req, res) => {
     const attendance = await Attendance.findOne({
       employee: employeeId,
       date: today
-    });
+    }).lean();
 
     if (!attendance || !attendance.breakType) {
       return res.status(200).json({
@@ -623,6 +593,12 @@ export const getBreakRemaining = async (req, res) => {
     const remainingSeconds = Math.max(0, totalAllowedSeconds - elapsedSeconds);
 
     if (remainingSeconds <= 0) {
+      if (!attendance.breakHistory) attendance.breakHistory = [];
+      attendance.breakHistory.push({
+        type: attendance.breakType,
+        startedAt: attendance.breakStartTime,
+        endedAt: new Date()
+      });
       attendance.onlineStatus = 'Online';
       attendance.breakType = null;
       attendance.breakStartTime = null;
@@ -671,7 +647,7 @@ export const getBreakStatus = async (req, res) => {
     const attendance = await Attendance.findOne({
       employee: employeeId,
       date: today
-    });
+    }).lean();
 
     const availableBreaks = [];
     const takenBreaks = attendance?.takenBreaks || [];
@@ -718,6 +694,7 @@ export const getBreakStatus = async (req, res) => {
       success: true,
       data: {
         availableBreaks,
+        takenBreaks,
         currentBreak,
         isOnBreak: !!(attendance?.breakType && attendance?.onlineStatus !== 'Online'),
         onlineStatus: attendance?.onlineStatus || 'Online'
@@ -790,6 +767,15 @@ export const updateStatus = async (req, res) => {
     }
 
     if (status === 'Online') {
+      // Closing an active break: record the end time before clearing it.
+      if (attendance.breakType && attendance.breakStartTime) {
+        if (!attendance.breakHistory) attendance.breakHistory = [];
+        attendance.breakHistory.push({
+          type: attendance.breakType,
+          startedAt: attendance.breakStartTime,
+          endedAt: new Date()
+        });
+      }
       attendance.onlineStatus = 'Online';
       attendance.breakType = null;
       attendance.breakStartTime = null;
@@ -830,16 +816,6 @@ export const updateStatus = async (req, res) => {
     await attendance.save();
     await attendance.populate('employee', 'firstName lastName employeeId');
 
-    notifyAdminAttendanceUpdate({
-      employeeId: attendance.employee?.employeeId,
-      employeeObjId: attendance.employee?._id,
-      onlineStatus: attendance.onlineStatus,
-      breakType: attendance.breakType || null,
-      status: attendance.status,
-      checkInTime: attendance.checkInTime || null,
-      checkOutTime: attendance.checkOutTime || null
-    });
-
     res.status(200).json({
       success: true,
       message: 'Status updated successfully',
@@ -862,11 +838,12 @@ export const getAdminSummary = async (req, res) => {
     const targetDate = date || getZonedDateString();
 
     const employees = await Employee.find({})
-      .select('_id firstName lastName employeeId department designation role');
+      .select('_id firstName lastName employeeId userId department designation role')
+      .lean();
 
     const attendanceRecords = await Attendance.find({
       date: targetDate
-    });
+    }).lean();
 
     // Build a Map for O(1) lookup instead of O(N) .find() per employee
     const attendanceMap = new Map();
@@ -879,12 +856,13 @@ export const getAdminSummary = async (req, res) => {
       const record = attendanceMap.get(emp._id.toString()) || null;
 
       // Compute onlineStatus purely from DB fields (checkIn / checkOut / breakType).
-      // This means socket disconnects and background tab sleep never cause false Offline.
+      // The admin UI overrides this with Supabase Presence for the live dashboard.
       const derivedOnlineStatus = computeOnlineStatus(record || {});
 
       return {
         _id: record?._id || `att_${emp._id}`,
         employeeId: emp.employeeId,
+        userId: emp.userId ? emp.userId.toString() : null,
         employeeName: `${emp.firstName} ${emp.lastName}`,
         name: `${emp.firstName} ${emp.lastName}`,
         role: emp.role,
@@ -896,6 +874,7 @@ export const getAdminSummary = async (req, res) => {
         checkOutTime: record?.checkOutTime || null,
         onlineStatus: derivedOnlineStatus,
         breakType: record?.breakType || null,
+        breakStartedAt: record?.breakStartTime || null,
         isOnLeave: record?.isOnLeave || false,
         leaveType: record?.leaveType || null,
         breakRemainingSeconds: record?.breakRemainingSeconds || 0

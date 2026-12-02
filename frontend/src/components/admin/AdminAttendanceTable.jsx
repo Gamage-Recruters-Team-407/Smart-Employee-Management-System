@@ -1,8 +1,9 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { RefreshCw, Wifi, WifiOff, Coffee, Utensils, Moon, Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Loader2 } from "lucide-react";
 import API from "../../services/api";
-import { io } from "socket.io-client";
-import { getSocketConfig } from "../../utils/socketConfig";
+import { usePresence } from "../../context/PresenceContext";
+import { getBreakLabel } from "../../config/breakConfig";
+import BreakCountdown from "../common/BreakCountdown";
 
 const getLocalDateString = () => {
   const d = new Date();
@@ -15,63 +16,58 @@ const getLocalDateString = () => {
 const AdminAttendanceTable = () => {
   const [attendanceRecords, setAttendanceRecords] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [selectedDate, setSelectedDate] = useState(getLocalDateString());
+  const [selectedDate] = useState(getLocalDateString);
   const [filter, setFilter] = useState("all");
   const [searchTerm, setSearchTerm] = useState("");
-  const [wsConnected, setWsConnected] = useState(false);
   const [error, setError] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(5);
 
+  // Supabase Presence
+  const { presenceMap, wsStatus } = usePresence();
+
+  // One local tick drives every break countdown on this screen.
+  const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
-    setCurrentPage(1);
-  }, [filter, searchTerm, selectedDate]);
-
-  // ─── WEBSOCKET SETUP ──────────────────────────────────────────────────────
-  useEffect(() => {
-    setWsConnected(true);
-
-    const handleAttendanceUpdate = (e) => {
-      const data = e.detail;
-      if (!data) return;
-      try {
-        console.log("Received attendance-update in AdminAttendanceTable:", data);
-        setAttendanceRecords(prev =>
-          prev.map(record => {
-            const isMatch =
-              (data.employeeId && record.employeeId === data.employeeId) ||
-              (data.employeeId && record._id === data.employeeId) ||
-              (data.employeeObjId && (record._id === data.employeeObjId || record._id === `att_${data.employeeObjId}` || record.employeeId === data.employeeObjId)) ||
-              (data.employeeId && String(record.employeeId).toLowerCase() === String(data.employeeId).toLowerCase());
-
-            if (isMatch) {
-              return {
-                ...record,
-                onlineStatus: data.onlineStatus !== undefined ? data.onlineStatus : record.onlineStatus,
-                breakType: data.breakType !== undefined ? data.breakType : record.breakType,
-                status: data.status !== undefined ? data.status : record.status,
-                checkInTime: data.checkInTime !== undefined ? data.checkInTime : record.checkInTime,
-                checkOutTime: data.checkOutTime !== undefined ? data.checkOutTime : record.checkOutTime
-              };
-            }
-            return record;
-          })
-        );
-      } catch (err) {
-        console.error("Socket message error:", err);
-      }
-    };
-
-    window.addEventListener("socket-attendance-update", handleAttendanceUpdate);
-
-    return () => {
-      window.removeEventListener("socket-attendance-update", handleAttendanceUpdate);
-    };
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
   }, []);
 
+  const resetToFirstPage = useCallback(() => setCurrentPage(1), []);
+
+  // ─── MERGE PRESENCE DATA INTO ATTENDANCE RECORDS ─────────────────────────
+  // Presence key = employeeId (fallback: userId). Anyone not in presenceState()
+  // is offline, even if the database still has an old "Online" value.
+  const mergedRecords = useMemo(() => {
+    return attendanceRecords.map((record) => {
+      const presence =
+        presenceMap.get(String(record.employeeId || '')) ||
+        (record.userId && presenceMap.get(String(record.userId))) ||
+        presenceMap.get(String(record._id || ''));
+
+      if (!presence) {
+        return {
+          ...record,
+          onlineStatus: 'Offline',
+          breakType: null,
+          breakStartedAt: null,
+        };
+      }
+
+      const isOnBreak = presence.status === 'on_break';
+
+      return {
+        ...record,
+        onlineStatus: isOnBreak ? getBreakLabel(presence.breakType) : 'Online',
+        breakType: isOnBreak ? presence.breakType : null,
+        breakStartedAt: isOnBreak ? presence.breakStartedAt : null,
+      };
+    });
+  }, [attendanceRecords, presenceMap]);
+
   // ─── FETCH ATTENDANCE RECORDS ────────────────────────────────────────────
-  const fetchAttendanceRecords = useCallback(async () => {
-    setLoading(true);
+  const fetchAttendanceRecords = useCallback(async (showSpinner = true) => {
+    if (showSpinner) setLoading(true);
     setError(null);
 
     try {
@@ -114,9 +110,11 @@ const AdminAttendanceTable = () => {
       fetchAttendanceRecords();
     }, 0);
 
-    // Refresh every 180 seconds (3 minutes)
+    // Refresh every 180 seconds (3 minutes) while tab is visible, without flashing spinner.
     const interval = setInterval(() => {
-      fetchAttendanceRecords();
+      if (!document.hidden) {
+        fetchAttendanceRecords(false);
+      }
     }, 180000);
 
     return () => {
@@ -142,9 +140,9 @@ const AdminAttendanceTable = () => {
     }
     if (breakType || ['Breakfast', 'Lunch', 'Tea Time', 'Tea'].includes(onlineStatus)) {
       return {
-        label: 'Offline',
-        className: 'bg-gray-100 text-gray-600 border border-gray-200',
-        icon: <WifiOff size={12} className="text-gray-400" />
+        label: 'On break',
+        className: 'bg-amber-50 text-amber-700 border border-amber-200',
+        icon: <Coffee size={12} className="text-amber-500" />
       };
     }
     if (onlineStatus === 'Online') {
@@ -161,13 +159,6 @@ const AdminAttendanceTable = () => {
     };
   };
 
-  const getBreakLabel = (breakType, onlineStatus) => {
-    if (breakType === 'breakfast' || onlineStatus === 'Breakfast') return '🍳 Breakfast';
-    if (breakType === 'lunch' || onlineStatus === 'Lunch') return '🍽️ Lunch';
-    if (breakType === 'tea' || onlineStatus === 'Tea Time' || onlineStatus === 'Tea') return '☕ Tea Time';
-    return '—';
-  };
-
   // ─── GET ATTENDANCE STATUS COLOR ─────────────────────────────────────────
   const getAttendanceStatusColor = (status) => {
     const colors = {
@@ -182,7 +173,7 @@ const AdminAttendanceTable = () => {
 
   // ─── FILTER RECORDS ──────────────────────────────────────────────────────
   const getFilteredRecords = () => {
-    let records = attendanceRecords;
+    let records = mergedRecords;
 
     // Apply status filter
     if (filter !== "all") {
@@ -221,12 +212,12 @@ const AdminAttendanceTable = () => {
 
   // ─── STATS ──────────────────────────────────────────────────────────────
   const stats = {
-    total: attendanceRecords.length,
-    online: attendanceRecords.filter(r => r.onlineStatus === "Online" && !isOnAnyBreak(r)).length,
-    breakfast: attendanceRecords.filter(r => isOnBreakfast(r)).length,
-    lunch: attendanceRecords.filter(r => isOnLunch(r)).length,
-    tea: attendanceRecords.filter(r => isOnTea(r)).length,
-    offline: attendanceRecords.filter(r => (r.onlineStatus === "Offline" || !r.onlineStatus) && !isOnAnyBreak(r)).length,
+    total: mergedRecords.length,
+    online: mergedRecords.filter(r => r.onlineStatus === "Online" && !isOnAnyBreak(r)).length,
+    breakfast: mergedRecords.filter(r => isOnBreakfast(r)).length,
+    lunch: mergedRecords.filter(r => isOnLunch(r)).length,
+    tea: mergedRecords.filter(r => isOnTea(r)).length,
+    offline: mergedRecords.filter(r => (r.onlineStatus === "Offline" || !r.onlineStatus) && !isOnAnyBreak(r)).length,
   };
 
   // ─── RENDER ──────────────────────────────────────────────────────────────
@@ -264,13 +255,19 @@ const AdminAttendanceTable = () => {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h3 className="font-semibold text-gray-800">Attendance Summary</h3>
-            {wsConnected && (
+            {wsStatus === 'connected' && (
               <span className="text-xs text-emerald-600 flex items-center gap-1 mt-0.5">
                 <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                Live updates active
+                Live · Supabase Presence
               </span>
             )}
-            {!wsConnected && (
+            {wsStatus === 'reconnecting' && (
+              <span className="text-xs text-amber-500 flex items-center gap-1 mt-0.5">
+                <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
+                Reconnecting…
+              </span>
+            )}
+            {wsStatus === 'disconnected' && (
               <span className="text-xs text-gray-400 flex items-center gap-1 mt-0.5">
                 <span className="inline-block w-1.5 h-1.5 rounded-full bg-gray-400" />
                 Offline mode
@@ -291,12 +288,15 @@ const AdminAttendanceTable = () => {
         </div>
 
         {/* ─── STATS ROW ──────────────────────────────────────────────────── */}
-        {attendanceRecords.length > 0 && (
+        {mergedRecords.length > 0 && (
           <div className="flex flex-wrap gap-3">
             <span className="text-xs text-gray-500 font-medium">Status:</span>
             <div className="flex flex-wrap gap-2">
               <button
-                onClick={() => setFilter("all")}
+                onClick={() => {
+                  setFilter("all");
+                  resetToFirstPage();
+                }}
                 className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${filter === "all"
                   ? "bg-indigo-600 text-white"
                   : "bg-gray-100 text-gray-600 hover:bg-gray-200"
@@ -305,7 +305,10 @@ const AdminAttendanceTable = () => {
                 All ({stats.total})
               </button>
               <button
-                onClick={() => setFilter("online")}
+                onClick={() => {
+                  setFilter("online");
+                  resetToFirstPage();
+                }}
                 className={`px-3 py-1 rounded-full text-xs font-medium transition-colors flex items-center gap-1 ${filter === "online"
                   ? "bg-emerald-600 text-white"
                   : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
@@ -314,7 +317,10 @@ const AdminAttendanceTable = () => {
                 <Wifi size={12} /> Online ({stats.online})
               </button>
               <button
-                onClick={() => setFilter("breakfast")}
+                onClick={() => {
+                  setFilter("breakfast");
+                  resetToFirstPage();
+                }}
                 className={`px-3 py-1 rounded-full text-xs font-medium transition-colors flex items-center gap-1 ${filter === "breakfast"
                   ? "bg-amber-600 text-white"
                   : "bg-amber-50 text-amber-700 hover:bg-amber-100"
@@ -323,7 +329,10 @@ const AdminAttendanceTable = () => {
                 <Coffee size={12} /> Breakfast ({stats.breakfast})
               </button>
               <button
-                onClick={() => setFilter("lunch")}
+                onClick={() => {
+                  setFilter("lunch");
+                  resetToFirstPage();
+                }}
                 className={`px-3 py-1 rounded-full text-xs font-medium transition-colors flex items-center gap-1 ${filter === "lunch"
                   ? "bg-orange-600 text-white"
                   : "bg-orange-50 text-orange-700 hover:bg-orange-100"
@@ -332,7 +341,10 @@ const AdminAttendanceTable = () => {
                 <Utensils size={12} /> Lunch ({stats.lunch})
               </button>
               <button
-                onClick={() => setFilter("tea")}
+                onClick={() => {
+                  setFilter("tea");
+                  resetToFirstPage();
+                }}
                 className={`px-3 py-1 rounded-full text-xs font-medium transition-colors flex items-center gap-1 ${filter === "tea"
                   ? "bg-blue-600 text-white"
                   : "bg-blue-50 text-blue-700 hover:bg-blue-100"
@@ -341,7 +353,10 @@ const AdminAttendanceTable = () => {
                 <Moon size={12} /> Tea ({stats.tea})
               </button>
               <button
-                onClick={() => setFilter("offline")}
+                onClick={() => {
+                  setFilter("offline");
+                  resetToFirstPage();
+                }}
                 className={`px-3 py-1 rounded-full text-xs font-medium transition-colors flex items-center gap-1 ${filter === "offline"
                   ? "bg-gray-600 text-white"
                   : "bg-gray-100 text-gray-600 hover:bg-gray-200"
@@ -360,7 +375,10 @@ const AdminAttendanceTable = () => {
             type="text"
             placeholder="Search employees..."
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+              resetToFirstPage();
+            }}
             className="w-full pl-9 pr-4 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
         </div>
@@ -394,7 +412,9 @@ const AdminAttendanceTable = () => {
                   loading  // show Checking... while fetching
                 );
                 const attendanceStatusColor = getAttendanceStatusColor(record.status);
-                const breakLabel = getBreakLabel(record.breakType, record.onlineStatus);
+                const breakLabel = record.breakType
+                  ? getBreakLabel(record.breakType)
+                  : '—';
 
                 return (
                   <tr key={record._id || record.employeeId} className="hover:bg-gray-50/50 transition-colors">
@@ -417,7 +437,18 @@ const AdminAttendanceTable = () => {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-sm text-gray-600">
-                      {breakLabel}
+                      {record.breakType && record.breakStartedAt ? (
+                        <div className="flex flex-col gap-0.5">
+                          <span className="text-xs font-medium text-gray-600">{breakLabel}</span>
+                          <BreakCountdown
+                            breakType={record.breakType}
+                            breakStartedAt={record.breakStartedAt}
+                            nowMs={nowMs}
+                          />
+                        </div>
+                      ) : (
+                        breakLabel
+                      )}
                     </td>
                   </tr>
                 );

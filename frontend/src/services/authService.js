@@ -89,6 +89,44 @@ export const authService = {
     const { data } = await API.post("/attendance/check-out", payload);
     return data;
   },
+
+  /**
+   * Admin: GET /api/auth/registrations
+   */
+  getRegistrations: async (options = {}) => {
+    const opts = typeof options === "string" ? { status: options } : options;
+    const params = {};
+    if (opts.status && opts.status !== "all") params.status = opts.status;
+    if (opts.page) params.page = opts.page;
+    if (opts.limit) params.limit = opts.limit;
+    if (opts.search && opts.search.trim()) params.search = opts.search.trim();
+    const { data } = await API.get("/auth/registrations", { params });
+    return data;
+  },
+
+  /**
+   * Admin: GET /api/auth/registrations/pending-count
+   */
+  getPendingRegistrationsCount: async () => {
+    const { data } = await API.get("/auth/registrations/pending-count");
+    return data;
+  },
+
+  /**
+   * Admin: PATCH /api/auth/registrations/:id/approve
+   */
+  approveRegistration: async (id) => {
+    const { data } = await API.patch(`/auth/registrations/${id}/approve`);
+    return data;
+  },
+
+  /**
+   * Admin: PATCH /api/auth/registrations/:id/reject
+   */
+  rejectRegistration: async (id) => {
+    const { data } = await API.patch(`/auth/registrations/${id}/reject`);
+    return data;
+  },
 };
 
 export default API;

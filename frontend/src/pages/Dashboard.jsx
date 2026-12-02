@@ -5,9 +5,7 @@ import Sidebar from "../components/common/Sidebar";
 import BreakNotification from "../components/common/BreakNotification";
 import { useAuth } from "../context/AuthContext";
 import { useEmployeeProfile } from "../hooks/useEmployeeProfile";
-import useAttendanceSocket from "../hooks/useAttendanceSocket";
 import API from "../services/api";
-import { io } from "socket.io-client";
 
 const Dashboard = () => {
   const [sidebarOpen, setSidebarOpen] = useState(() => {
@@ -20,23 +18,9 @@ const Dashboard = () => {
     enabled: user?.role === "Employee",
   });
 
-  // ─── SOCKET.IO CONNECTION ────────────────────────────────────────────────────
-  // Connects on mount (login) → authenticates employee → sets status to "Online"
-  // Disconnects on unmount (logout / tab close) → backend sets status to "Offline"
-  // Exposes socket on window.socket for BreakNotification break events
-  useAttendanceSocket(
-    user,
-    useCallback((data) => {
-      if (data.isAttendanceMarked) {
-        setIsAttendanceMarked(true);
-        setAttendanceTime(data.checkInTime);
-        setAttendanceStatusText(data.status);
-      }
-    }, [])
-  );
+  // Presence is handled by Supabase Realtime (PresenceContext).
 
   // ─── ATTENDANCE STATE ──────────────────────────────────────────────────────
-  const [attendanceStatus, setAttendanceStatus] = useState(null);
   const [attendanceLoading, setAttendanceLoading] = useState(false);
   const [attendanceMessage, setAttendanceMessage] = useState(null);
   const [isAttendanceMarked, setIsAttendanceMarked] = useState(false);
@@ -64,7 +48,6 @@ const Dashboard = () => {
 
   // ─── STORAGE ─────────────────────────────────
   let storedUser = {};
-  let attendanceId = "";
 
   try {
     let rawUser = localStorage.getItem("user");
@@ -78,7 +61,6 @@ const Dashboard = () => {
     if (rawUser) {
       storedUser = JSON.parse(rawUser);
     }
-    attendanceId = localStorage.getItem("attendanceId") || "";
   } catch (e) {
     console.error("Failed to parse user data from storage:", e);
   }
@@ -132,7 +114,6 @@ const Dashboard = () => {
       console.log('📋 Attendance data:', data);
       
       if (data && data.status) {
-        setAttendanceStatus(data);
         const hasCheckedIn = !!data.checkInTime;
         setIsAttendanceMarked(hasCheckedIn);
         setAttendanceTime(data.checkInTime || null);
@@ -244,7 +225,6 @@ const Dashboard = () => {
       const data = response.data || response;
       
       if (data.success || data.status) {
-        setAttendanceStatus(data);
         setIsAttendanceMarked(true);
         setAttendanceTime(data.checkInTime || now.toLocaleTimeString());
         setAttendanceStatusText(data.status || statusText);
@@ -365,23 +345,6 @@ const Dashboard = () => {
       sessionStorage.removeItem("token");
       navigate("/login", { replace: true });
     }
-  };
-
-  // ─── GET ATTENDANCE STATUS COLOR ───────────────────────────────────────────
-  const getStatusColor = (status) => {
-    if (!status) return "bg-gray-100 text-gray-600";
-    if (status === "Present") return "bg-green-100 text-green-700 border border-green-200";
-    if (status === "Late") return "bg-red-100 text-red-700 border border-red-200";
-    if (status === "Half-Day") return "bg-orange-100 text-orange-700 border border-orange-200";
-    return "bg-gray-100 text-gray-600";
-  };
-
-  // ─── GET STATUS ICON ──────────────────────────────────────────────────────
-  const getStatusIcon = (status) => {
-    if (!status) return null;
-    if (status === "Present") return "✅";
-    if (status === "Late") return "⚠️";
-    return "📌";
   };
 
   // ─── RENDER ATTENDANCE SECTION ────────────────────────────────────────────────

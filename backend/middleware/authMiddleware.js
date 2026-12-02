@@ -41,6 +41,20 @@ export const protect = async (req, res, next) => {
       });
     }
 
+    if (user.approvalStatus === "pending") {
+      return res.status(403).json({
+        success: false,
+        message: "Your account is pending admin approval.",
+      });
+    }
+
+    if (user.approvalStatus === "rejected") {
+      return res.status(403).json({
+        success: false,
+        message: "Your registration request was rejected by an administrator.",
+      });
+    }
+
     req.user = user;
     next();
   } catch (error) {

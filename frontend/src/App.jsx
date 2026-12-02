@@ -16,12 +16,12 @@ const EmployeeAccount = lazy(() => import("./pages/EmployeeAccount"));
 const Attendance = lazy(() => import("./pages/Attendance"));
 const Leave = lazy(() => import("./pages/Leave"));
 const Payroll = lazy(() => import("./pages/Payroll"));
-const Performance = lazy(() => import("./pages/Performance"));
 const TasksRouter = lazy(() => import("./pages/TasksRouter"));
 const Tasks = lazy(() => import("./pages/Tasks"));
 const ManagerRoute = lazy(() => import("./components/ManagerRoute"));
 const Notifications = lazy(() => import("./pages/Notifications"));
 const Issues = lazy(() => import("./pages/Issues"));
+const Registrations = lazy(() => import("./pages/Registrations"));
 
 const PageLoading = () => (
   <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-slate-900">
@@ -111,7 +111,6 @@ function App() {
             <Route path="attendance" element={<Attendance />} />
             <Route path="leaves" element={<Leave />} />
             <Route path="payroll" element={<Payroll />} />
-            <Route path="performance" element={<Performance />} />
             <Route path="tasks" element={<TasksRouter />} />
             <Route
               path="tasks/manage"
@@ -124,6 +123,7 @@ function App() {
             <Route path="my-tasks" element={<TasksRouter />} />
             <Route path="notifications" element={<Notifications />} />
             <Route path="issues" element={<Issues />} />
+            <Route path="registrations" element={<Registrations />} />
           </Route>
 
           {/* 🔄Route Auto (Catch-all) */}

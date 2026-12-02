@@ -3,6 +3,7 @@ import User from "../models/User.js";
 import Employee from "../models/Employee.js";
 import { getJwtSecret } from "../utils/jwtSecret.js";
 import { resolveEmployeeForAuthUser } from "../utils/employeeUserLink.js";
+import { createNotificationForUser } from "./notificationController.js";
 
 const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -139,6 +140,12 @@ const findOrCreateGoogleUser = async (profile) => {
     if (!user.name && profile.name) {
       user.name = profile.name;
     }
+
+    if (user.approvalStatus && user.approvalStatus !== "approved") {
+      await user.save();
+      return user;
+    }
+
     user.lastLogin = new Date();
     await user.save();
     
@@ -156,15 +163,39 @@ const findOrCreateGoogleUser = async (profile) => {
     googleId: profile.id || `dev-${email}`,
     role: "Employee",
     isVerified: true,
-    lastLogin: new Date(),
+    approvalStatus: "pending",
   });
-  
-  const employee = await resolveEmployeeForAuthUser(created, { createIfMissing: true });
-  if (employee && !employee.profilePhoto && profile.picture) {
-    employee.profilePhoto = profile.picture;
-    await employee.save();
+
+  try {
+    const admins = await User.find({
+      role: "Admin",
+      approvalStatus: { $ne: "rejected" },
+    }).select("_id");
+    await Promise.all(
+      admins.map((admin) =>
+        createNotificationForUser({
+          userId: admin._id,
+          title: "New User Registration Pending Approval",
+          message: `${created.name} (${created.email}) signed up with Google and is awaiting admin approval.`,
+          type: "system",
+        })
+      )
+    );
+  } catch (err) {
+    console.error("Failed to notify admins of Google registration:", err.message);
   }
+
   return created;
+};
+
+const handleApprovalRedirect = (res, user, req) => {
+  if (user.approvalStatus === "pending") {
+    return redirectToLogin(res, "pending_approval", req);
+  }
+  if (user.approvalStatus === "rejected") {
+    return redirectToLogin(res, "account_rejected", req);
+  }
+  return redirectWithAuthSuccess(res, user, req);
 };
 
 const runDevGoogleMock = async (res, req) => {
@@ -174,7 +205,7 @@ const runDevGoogleMock = async (res, req) => {
     name: "Google Demo User",
     picture: "https://lh3.googleusercontent.com/a/ACg8ocL3g4n3f458t7g90f1h3j-k=s96-c"
   });
-  redirectWithAuthSuccess(res, user, req);
+  handleApprovalRedirect(res, user, req);
 };
 
 /** GET /api/auth/google/status */
@@ -240,7 +271,7 @@ export const handleGoogleCallback = async (req, res) => {
     const redirectUri = getCallbackUrl(req);
     const profile = await exchangeCodeForProfile(code, redirectUri);
     const user = await findOrCreateGoogleUser(profile);
-    redirectWithAuthSuccess(res, user, req);
+    handleApprovalRedirect(res, user, req);
   } catch (err) {
     console.error("Google OAuth callback error:", err);
     redirectToLogin(res, "google_auth_failed", req);

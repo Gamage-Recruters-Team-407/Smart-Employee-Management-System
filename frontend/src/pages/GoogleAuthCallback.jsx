@@ -5,6 +5,8 @@ const ERROR_MESSAGES = {
   google_denied: "Google sign-in was cancelled.",
   google_invalid_state: "Google sign-in session expired. Please try again.",
   google_auth_failed: "Google sign-in failed. Please try again.",
+  pending_approval: "Your account is pending admin approval. You can log in once an administrator approves your registration.",
+  account_rejected: "Your registration request was rejected by an administrator.",
 };
 
 export default function GoogleAuthCallback() {

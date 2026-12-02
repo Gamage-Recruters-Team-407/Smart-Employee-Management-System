@@ -11,10 +11,6 @@
   ],
   "rewrites": [
     {
-      "source": "/socket.io/(.*)",
-      "destination": "/app.js"
-    },
-    {
       "source": "/api/(.*)",
       "destination": "/app.js"
     },
