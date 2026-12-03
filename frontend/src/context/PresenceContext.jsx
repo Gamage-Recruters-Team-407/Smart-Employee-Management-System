@@ -28,7 +28,7 @@ import {
 } from 'react';
 import { isSupabaseConfigured, supabase } from '../lib/supabaseClient';
 import { createPresenceQueue } from '../utils/presenceQueue';
-import { getBreakLabel } from '../config/breakConfig';
+import { getAllowedBreakSeconds, getBreakLabel } from '../config/breakConfig';
 import { useAuth } from './AuthContext';
 import API from '../services/api';
 
@@ -451,6 +451,10 @@ export const PresenceProvider = ({ children }) => {
             type: breakType,
             label,
             startTime: startedAt,
+            remainingSeconds: getAllowedBreakSeconds(
+              breakType,
+              new Date(startedAt).getTime()
+            ),
           },
         };
       });

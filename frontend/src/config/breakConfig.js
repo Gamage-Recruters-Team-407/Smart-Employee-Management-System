@@ -29,6 +29,36 @@ export const getBreakLabel = (breakType) =>
 export const getBreakDurationSeconds = (breakType) =>
   (BREAK_DURATIONS_MINUTES[breakType] || 15) * 60;
 
+/**
+ * Compute the allowed break duration in seconds from `startedAtMs`, capped by
+ * the end of the break window (mirroring backend `calculateRemainingBreakTime`).
+ * For example, starting Lunch (window 12:30–14:30) at 14:15 allows 15 minutes,
+ * not 60 minutes.
+ */
+export const getAllowedBreakSeconds = (breakType, startedAtMs) => {
+  const maxDurationSeconds = getBreakDurationSeconds(breakType);
+  const win = BREAK_WINDOWS[breakType];
+  if (!win || !Number.isFinite(startedAtMs)) return maxDurationSeconds;
+
+  const started = new Date(startedAtMs);
+  const startedSecondsOfDay =
+    started.getHours() * 3600 + started.getMinutes() * 60 + started.getSeconds();
+  const windowStartSeconds = win.start.hours * 3600 + win.start.minutes * 60;
+  const windowEndSeconds = win.end.hours * 3600 + win.end.minutes * 60;
+
+  if (
+    startedSecondsOfDay >= windowStartSeconds &&
+    startedSecondsOfDay <= windowEndSeconds
+  ) {
+    return Math.min(
+      maxDurationSeconds,
+      Math.max(0, windowEndSeconds - startedSecondsOfDay)
+    );
+  }
+
+  return maxDurationSeconds;
+};
+
 export const computeBreakEndTimestamp = (remainingSeconds) =>
   Date.now() + Math.max(0, Number(remainingSeconds) || 0) * 1000;
 

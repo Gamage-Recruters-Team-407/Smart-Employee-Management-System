@@ -1,4 +1,4 @@
-import { getBreakDurationSeconds } from "../../config/breakConfig";
+import { getAllowedBreakSeconds } from "../../config/breakConfig";
 
 /** Any break longer than 15 minutes turns red on the admin dashboard. */
 const BREAK_ALERT_SECONDS = 15 * 60;
@@ -12,7 +12,7 @@ const BreakCountdown = ({ breakType, breakStartedAt, nowMs }) => {
   const startedMs = new Date(breakStartedAt).getTime();
   if (!breakType || !Number.isFinite(startedMs)) return <>—</>;
 
-  const totalSeconds = getBreakDurationSeconds(breakType);
+  const totalSeconds = getAllowedBreakSeconds(breakType, startedMs);
   const elapsedSeconds = Math.floor((nowMs - startedMs) / 1000);
   const remainingSeconds = totalSeconds - elapsedSeconds;
   const overrun = remainingSeconds < 0;
