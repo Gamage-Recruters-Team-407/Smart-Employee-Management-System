@@ -12,7 +12,7 @@ import { createNotificationForUser } from "./notificationController.js";
 
 const signToken = (id) =>
   jwt.sign({ id }, getJwtSecret(), {
-    expiresIn: process.env.JWT_EXPIRES_IN || "7d",
+    expiresIn: process.env.JWT_EXPIRES_IN || "10h",
   });
 
 // ─── EMAIL TRANSPORTER SETUP ──────────────────────────────────────────────

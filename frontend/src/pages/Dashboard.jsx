@@ -316,7 +316,7 @@ const Dashboard = () => {
     };
   }, []);
 
-  // ─── EFFECT: REFETCH WHEN LOGIN STATE CHANGES ─────────────────────────────
+  // ─── EFFECT: REFETCH WHEN LOGIN STATE CHANGES OR AUTO CHECK-IN COMPLETES ───
   useEffect(() => {
     if (isLoggedIn && fetchAttendanceRef.current) {
       const timerId = setTimeout(() => {
@@ -324,8 +324,18 @@ const Dashboard = () => {
           fetchAttendanceRef.current();
         }
       }, 0);
-      
-      return () => clearTimeout(timerId);
+
+      const onCheckedIn = () => {
+        if (isMountedRef.current && fetchAttendanceRef.current) {
+          fetchAttendanceRef.current();
+        }
+      };
+      window.addEventListener("attendance-checked-in", onCheckedIn);
+
+      return () => {
+        clearTimeout(timerId);
+        window.removeEventListener("attendance-checked-in", onCheckedIn);
+      };
     }
   }, [isLoggedIn]);
 

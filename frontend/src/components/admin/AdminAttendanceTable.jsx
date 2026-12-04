@@ -38,8 +38,9 @@ const AdminAttendanceTable = () => {
   // ─── MERGE PRESENCE DATA INTO ATTENDANCE RECORDS ─────────────────────────
   // Presence key = employeeId (fallback: userId). Anyone not in presenceState()
   // is offline, even if the database still has an old "Online" value.
+  // Sort On break -> Online -> Offline so active employees appear on page 1.
   const mergedRecords = useMemo(() => {
-    return attendanceRecords.map((record) => {
+    const mapped = attendanceRecords.map((record) => {
       const presence =
         presenceMap.get(String(record.employeeId || '')) ||
         (record.userId && presenceMap.get(String(record.userId))) ||
@@ -63,6 +64,9 @@ const AdminAttendanceTable = () => {
         breakStartedAt: isOnBreak ? presence.breakStartedAt : null,
       };
     });
+
+    const rank = (r) => (r.breakType ? 0 : r.onlineStatus === 'Online' ? 1 : 2);
+    return mapped.sort((a, b) => rank(a) - rank(b));
   }, [attendanceRecords, presenceMap]);
 
   // ─── FETCH ATTENDANCE RECORDS ────────────────────────────────────────────

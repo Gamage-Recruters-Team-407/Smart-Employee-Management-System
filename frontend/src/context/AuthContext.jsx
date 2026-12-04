@@ -421,6 +421,47 @@ export const AuthProvider = ({ children }) => {
     }
   }, [fetchBreakStatus]);
 
+  // ─── AUTO CHECK-IN ON SESSION RESTORE / GOOGLE OAUTH (ONCE PER DAY) ─────
+  // Covers employees who stay logged in via "Remember me" across days or who
+  // sign in through GoogleAuthCallback (which bypasses AuthContext.login).
+  useEffect(() => {
+    if (!token || user?.role !== "Employee") return;
+
+    const identity = user?._id || user?.email;
+    if (!identity) return;
+
+    const { date, time } = getBrowserDateTime();
+    const cacheKey = `checkedIn_${identity}`;
+    if (localStorage.getItem(cacheKey) === date) return;
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await authService.checkIn({
+          date,
+          checkInTime: time,
+          location: "Office",
+        });
+        if (cancelled) return;
+        localStorage.setItem(cacheKey, date);
+        if (res?.attendance?._id) {
+          localStorage.setItem("attendanceId", res.attendance._id);
+        }
+        window.dispatchEvent(new Event("attendance-checked-in"));
+      } catch (err) {
+        // 400 "Already checked in today" means attendance is already recorded.
+        if (err?.response?.status === 400) {
+          localStorage.setItem(cacheKey, date);
+        }
+      }
+    }, 150);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [token, user?._id, user?.email, user?.role]);
+
   const clearError = () => {
     setError(null);
   };
