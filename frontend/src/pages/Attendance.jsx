@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useAuth } from "../context/AuthContext";
 import { usePresence } from "../context/PresenceContext";
 import { getBreakLabel as getSharedBreakLabel } from "../config/breakConfig";
@@ -9,6 +9,8 @@ import {
   AlertCircle,
   RefreshCw,
   Download,
+  Search,
+  X,
   Wifi,
   WifiOff,
   Coffee,
@@ -24,9 +26,9 @@ const Attendance = () => {
   const { presenceMap, wsStatus } = usePresence();
 
   // ─── Shared & Admin States ──────────────────────────────────────────────────
-  const [employees, setEmployees] = useState([]);
   const [attendanceData, setAttendanceData] = useState([]);
   const [selectedDate, setSelectedDate] = useState(format(new Date(), "yyyy-MM-dd"));
+  const [searchTerm, setSearchTerm] = useState("");
   const [adminLoading, setAdminLoading] = useState(false);
   const [error, setError] = useState(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -35,8 +37,21 @@ const Attendance = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
 
-  const totalPages = Math.ceil(employees.length / rowsPerPage);
-  const paginatedEmployees = employees.slice(
+  const filteredRecords = useMemo(() => {
+    const query = searchTerm.trim().toLowerCase();
+    if (!query) return attendanceData;
+    return attendanceData.filter((item) => {
+      const fullName = (
+        item.employeeName ||
+        item.name ||
+        `${item.firstName || ""} ${item.lastName || ""}`.trim()
+      ).toLowerCase();
+      return fullName.includes(query);
+    });
+  }, [attendanceData, searchTerm]);
+
+  const totalPages = Math.ceil(filteredRecords.length / rowsPerPage);
+  const paginatedRecords = filteredRecords.slice(
     (currentPage - 1) * rowsPerPage,
     currentPage * rowsPerPage
   );
@@ -45,46 +60,27 @@ const Attendance = () => {
   const isEmployee = user?.role === "Employee";
 
   // ─── FETCH: Admin / HR Data ─────────────────────────────────────────────────
-  useEffect(() => {
+  const fetchAdminData = useCallback(async () => {
     if (!isAdminOrHR) return;
+    setAdminLoading(true);
+    setError(null);
 
-    const fetchAdminData = async () => {
-      setAdminLoading(true);
-      setError(null);
-
-      try {
-        console.log('📡 Fetching admin data for date:', selectedDate);
-
-        // Fetch employees
-        const empRes = await API.get("/employees?limit=1000");
-        const employeesData = empRes.data?.data || empRes.data || [];
-        setEmployees(employeesData);
-
-        // Fetch attendance for the selected date
-        try {
-          const attRes = await API.get(`/attendance/admin/summary?date=${selectedDate}`);
-          const attendanceData = attRes.data?.data || attRes.data || [];
-          setAttendanceData(attendanceData);
-        } catch (attErr) {
-          console.warn('⚠️ Could not fetch attendance data:', attErr.message);
-          setAttendanceData([]);
-        }
-
-        if (employeesData.length === 0) {
-          setError('No employees found in the system.');
-        }
-      } catch (err) {
-        console.error("Admin Fetch Error:", err);
-        setError(err.response?.data?.message || 'Failed to load attendance data');
-        setEmployees([]);
-        setAttendanceData([]);
-      } finally {
-        setAdminLoading(false);
-      }
-    };
-
-    fetchAdminData();
+    try {
+      const attRes = await API.get(`/attendance/admin/summary?date=${selectedDate}`);
+      const records = attRes.data?.data || attRes.data || [];
+      setAttendanceData(Array.isArray(records) ? records : []);
+    } catch (err) {
+      console.error("Admin Fetch Error:", err);
+      setError(err.response?.data?.message || "Failed to load attendance data");
+      setAttendanceData([]);
+    } finally {
+      setAdminLoading(false);
+    }
   }, [selectedDate, isAdminOrHR]);
+
+  useEffect(() => {
+    fetchAdminData();
+  }, [fetchAdminData]);
 
   // Today's online/break columns come from Supabase Presence. Historical dates
   // keep showing the database snapshot, because presence only exists right now.
@@ -96,10 +92,10 @@ const Attendance = () => {
     return () => clearInterval(id);
   }, [isAdminOrHR, isLiveDate]);
 
-  const getEmployeePresence = (emp) =>
-    presenceMap.get(String(emp.employeeId || "")) ||
-    presenceMap.get(String(emp.userId || "")) ||
-    presenceMap.get(String(emp._id || ""));
+  const getEmployeePresence = (record) =>
+    presenceMap.get(String(record.employeeId || "")) ||
+    presenceMap.get(String(record.userId || "")) ||
+    presenceMap.get(String(record.employeeMongoId || record._id || ""));
 
   // ─── STATUS BADGE COLOR ──────────────────────────────────────────────────
   const getStatusColor = (status) => {
@@ -155,20 +151,20 @@ const Attendance = () => {
 
   // ─── EXPORT CSV ──────────────────────────────────────────────────────────
   const handleExportCSV = () => {
-    if (employees.length === 0) return;
+    if (filteredRecords.length === 0) return;
 
     const headers = ["Employee ID", "Employee Name", "Department", "Status", "Check In", "Check Out", "Online Status", "Break"];
 
-    const rows = employees.map((emp) => {
-      const record = attendanceData.find(
-        (a) => a.employee?._id === emp._id || a.employee === emp._id
-      );
-      const empStatus = record?.status || "Not Marked";
+    const rows = filteredRecords.map((record) => {
+      const empStatus = record?.status || "Absent";
       const checkIn = record?.checkInTime || "—";
       const checkOut = record?.checkOutTime || "—";
-      const fullName = `${emp.firstName} ${emp.lastName}`;
-      const department = emp.department || "—";
-      const presence = isLiveDate ? getEmployeePresence(emp) : null;
+      const fullName =
+        record.employeeName ||
+        record.name ||
+        `${record.firstName || ""} ${record.lastName || ""}`.trim();
+      const department = record.department || "—";
+      const presence = isLiveDate ? getEmployeePresence(record) : null;
       const onBreak = presence?.status === "on_break";
       const onlineStatus = isLiveDate
         ? (presence ? (onBreak ? getSharedBreakLabel(presence.breakType) : "Online") : "Offline")
@@ -178,7 +174,7 @@ const Attendance = () => {
         : (record?.breakType ? getBreakLabel(record.breakType) : "—");
 
       return [
-        emp.employeeId,
+        record.employeeId,
         fullName,
         department,
         empStatus,
@@ -263,8 +259,13 @@ const Attendance = () => {
           />
           <button
             onClick={() => {
-              setSelectedDate(format(new Date(), "yyyy-MM-dd"));
+              const todayStr = format(new Date(), "yyyy-MM-dd");
               setCurrentPage(1);
+              if (selectedDate === todayStr) {
+                fetchAdminData();
+              } else {
+                setSelectedDate(todayStr);
+              }
             }}
             className="px-5 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 shadow-sm transition-all"
           >
@@ -272,7 +273,7 @@ const Attendance = () => {
           </button>
           <button
             onClick={handleExportCSV}
-            disabled={employees.length === 0 || adminLoading}
+            disabled={filteredRecords.length === 0 || adminLoading}
             className="flex items-center gap-2 px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-sm transition-all disabled:bg-gray-300 disabled:cursor-not-allowed"
             title="Export attendance sheet as CSV"
           >
@@ -280,28 +281,46 @@ const Attendance = () => {
             <span>Export CSV</span>
           </button>
           <button
-            onClick={() => {
-              setSelectedDate(format(new Date(), "yyyy-MM-dd"));
-              setCurrentPage(1);
-              // Trigger refresh
-              const fetchData = async () => {
-                setAdminLoading(true);
-                try {
-                  const attRes = await API.get(`/attendance/admin/summary?date=${selectedDate}`);
-                  setAttendanceData(attRes.data?.data || attRes.data || []);
-                } catch (err) {
-                  console.error('Refresh error:', err);
-                } finally {
-                  setAdminLoading(false);
-                }
-              };
-              fetchData();
-            }}
-            className="p-2 border border-gray-200 rounded-xl hover:bg-gray-50 transition-all"
+            onClick={fetchAdminData}
+            disabled={adminLoading}
+            className="p-2 border border-gray-200 rounded-xl hover:bg-gray-50 transition-all disabled:opacity-50"
             title="Refresh data"
           >
             <RefreshCw size={18} className={adminLoading ? "animate-spin" : ""} />
           </button>
+        </div>
+      </div>
+
+      {/* Search Bar */}
+      <div className="mb-6">
+        <div className="relative w-full max-w-md">
+          <Search
+            size={16}
+            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
+          />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+              setCurrentPage(1);
+            }}
+            placeholder="Search by employee name..."
+            className="w-full pl-10 pr-10 py-2.5 text-sm border border-gray-200 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 shadow-sm transition"
+          />
+          {searchTerm && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchTerm("");
+                setCurrentPage(1);
+              }}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition"
+              title="Clear search"
+            >
+              <X size={15} />
+            </button>
+          )}
         </div>
       </div>
 
@@ -335,18 +354,17 @@ const Attendance = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100/60">
-                  {paginatedEmployees.length === 0 ? (
+                  {paginatedRecords.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="px-6 py-16 text-center text-gray-400 text-sm">
-                        No employee records found.
+                        {searchTerm.trim()
+                          ? `No employees found matching "${searchTerm.trim()}".`
+                          : "No employee records found."}
                       </td>
                     </tr>
                   ) : (
-                    paginatedEmployees.map((emp) => {
-                      const record = attendanceData.find(
-                        (a) => a.employee?._id === emp._id || a.employee === emp._id || a.employeeId === emp.employeeId
-                      );
-                      const presence = isLiveDate ? getEmployeePresence(emp) : null;
+                    paginatedRecords.map((record) => {
+                      const presence = isLiveDate ? getEmployeePresence(record) : null;
                       const onBreak = presence?.status === "on_break";
                       const breakType = isLiveDate
                         ? (onBreak ? presence.breakType : null)
@@ -356,15 +374,19 @@ const Attendance = () => {
                             ? (onBreak ? getSharedBreakLabel(presence.breakType) : "Online")
                             : "Offline")
                         : (record?.onlineStatus || "Offline");
-                      const empStatus = record?.status || "Not Marked";
+                      const empStatus = record?.status || "Absent";
                       const statusBadge = getOnlineStatusBadge(onlineStatus, breakType, adminLoading);
                       const breakLabel = getBreakLabel(breakType, onlineStatus);
+                      const displayName =
+                        record.employeeName ||
+                        record.name ||
+                        `${record.firstName || ""} ${record.lastName || ""}`.trim();
 
                       return (
-                        <tr key={emp._id} className="hover:bg-gray-50/50 transition-colors">
-                          <td className="px-6 py-4 font-mono text-sm text-gray-700">{emp.employeeId}</td>
-                          <td className="px-6 py-4 font-medium text-gray-900">{emp.firstName} {emp.lastName}</td>
-                          <td className="px-6 py-4 text-gray-600 text-sm">{emp.department || "—"}</td>
+                        <tr key={record.employeeMongoId || record._id || record.employeeId} className="hover:bg-gray-50/50 transition-colors">
+                          <td className="px-6 py-4 font-mono text-sm text-gray-700">{record.employeeId}</td>
+                          <td className="px-6 py-4 font-medium text-gray-900">{displayName}</td>
+                          <td className="px-6 py-4 text-gray-600 text-sm">{record.department || "—"}</td>
                           <td className="px-6 py-4 text-center">
                             <span className={`px-3 py-1 rounded-full text-xs font-semibold ${getStatusColor(empStatus)}`}>
                               {empStatus}
@@ -400,7 +422,7 @@ const Attendance = () => {
               </table>
             </div>
             {/* ─── PAGINATION CONTROLS ────────────────────────────────────────── */}
-            {employees.length > 0 && (
+            {filteredRecords.length > 0 && (
               <div className="px-6 py-4 bg-gray-50 border-t border-gray-100 flex flex-col sm:flex-row items-center justify-between gap-4 text-sm text-gray-600">
                 <div className="flex items-center gap-2">
                   <span>Show</span>
@@ -421,9 +443,9 @@ const Attendance = () => {
                 </div>
 
                 <div>
-                  Showing <span className="font-semibold text-gray-800">{Math.min(employees.length, (currentPage - 1) * rowsPerPage + 1)}</span> to{" "}
-                  <span className="font-semibold text-gray-800">{Math.min(employees.length, currentPage * rowsPerPage)}</span> of{" "}
-                  <span className="font-semibold text-gray-800">{employees.length}</span> entries
+                  Showing <span className="font-semibold text-gray-800">{Math.min(filteredRecords.length, (currentPage - 1) * rowsPerPage + 1)}</span> to{" "}
+                  <span className="font-semibold text-gray-800">{Math.min(filteredRecords.length, currentPage * rowsPerPage)}</span> of{" "}
+                  <span className="font-semibold text-gray-800">{filteredRecords.length}</span> entries
                 </div>
 
                 <div className="flex items-center gap-1">

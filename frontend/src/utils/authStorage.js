@@ -1,12 +1,9 @@
-export const saveAuthSession = ({ token, user }, remember = false) => {
-  const storage = remember ? localStorage : sessionStorage;
-  const other = remember ? sessionStorage : localStorage;
+export const saveAuthSession = ({ token, user }) => {
+  sessionStorage.removeItem("token");
+  sessionStorage.removeItem("user");
 
-  other.removeItem("token");
-  other.removeItem("user");
-
-  storage.setItem("token", token);
-  storage.setItem("user", JSON.stringify(user));
+  localStorage.setItem("token", token);
+  localStorage.setItem("user", JSON.stringify(user));
 };
 
 export const clearAuthSession = () => {

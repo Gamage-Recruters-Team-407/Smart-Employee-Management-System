@@ -195,10 +195,10 @@ const AdminAttendanceTable = () => {
     }
 
     // Apply search filter
-    if (searchTerm) {
-      const term = searchTerm.toLowerCase();
+    if (searchTerm.trim()) {
+      const term = searchTerm.trim().toLowerCase();
       records = records.filter(r =>
-        r.employeeName?.toLowerCase().includes(term) ||
+        (r.employeeName || r.name || "").toLowerCase().includes(term) ||
         r.employeeId?.toLowerCase().includes(term) ||
         r.department?.toLowerCase().includes(term)
       );
@@ -377,7 +377,7 @@ const AdminAttendanceTable = () => {
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             type="text"
-            placeholder="Search employees..."
+            placeholder="Search by employee name..."
             value={searchTerm}
             onChange={(e) => {
               setSearchTerm(e.target.value);

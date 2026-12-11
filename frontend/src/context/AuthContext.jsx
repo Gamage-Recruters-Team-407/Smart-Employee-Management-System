@@ -171,17 +171,16 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   // ─── LOGIN ────────────────────────────────────────────────────────────────
-  const login = async (email, password, rememberMe = false) => {
+  const login = async (email, password) => {
     setError(null);
     setLoading(true);
 
     try {
       const data = await authService.login(email, password);
       const authUser = data?.user || data;
-      const storage = rememberMe ? localStorage : sessionStorage;
 
       // Store the token immediately so subsequent API calls (like fetchOrCreateEmployee) have the Authorization header
-      storage.setItem("token", data.token);
+      localStorage.setItem("token", data.token);
       setToken(data.token);
 
       // Fetch or create employee
@@ -196,7 +195,7 @@ export const AuthProvider = ({ children }) => {
         employee: employee || null
       };
 
-      storage.setItem("user", JSON.stringify(userObj));
+      localStorage.setItem("user", JSON.stringify(userObj));
 
       setUser(userObj);
       setEmployeeData(employee);
@@ -211,7 +210,7 @@ export const AuthProvider = ({ children }) => {
               location: "Office"
             });
             if (checkInRes && checkInRes.attendance) {
-              storage.setItem("attendanceId", checkInRes.attendance._id);
+              localStorage.setItem("attendanceId", checkInRes.attendance._id);
             }
           } catch (checkInErr) {
             console.error("Auto check-in failed during login:", checkInErr);
@@ -324,7 +323,7 @@ export const AuthProvider = ({ children }) => {
   }, [clearSession, user]);
 
   // ─── PERSIST SESSION ──────────────────────────────────────────────────────
-  const persistSession = (data, rememberMe = true) => {
+  const persistSession = (data) => {
     const authUser = data?.user || data;
     const userObj = {
       _id: authUser?._id,
@@ -332,23 +331,22 @@ export const AuthProvider = ({ children }) => {
       email: authUser?.email,
       role: authUser?.role,
     };
-    const storage = rememberMe ? localStorage : sessionStorage;
 
-    storage.setItem("token", data.token);
-    storage.setItem("user", JSON.stringify(userObj));
+    localStorage.setItem("token", data.token);
+    localStorage.setItem("user", JSON.stringify(userObj));
     setToken(data.token);
     setUser(userObj);
     return userObj;
   };
 
   // ─── GOOGLE LOGIN ─────────────────────────────────────────────────────────
-  const loginWithGoogle = async (credential, rememberMe = true) => {
+  const loginWithGoogle = async (credential) => {
     setError(null);
     setLoading(true);
 
     try {
       const data = await authService.googleLogin(credential);
-      const userObj = persistSession(data, rememberMe);
+      const userObj = persistSession(data);
 
       // Fetch or create employee
       const employee = await fetchOrCreateEmployee(userObj);
@@ -360,8 +358,7 @@ export const AuthProvider = ({ children }) => {
         employeeId: employee?.employeeId || null,
         employee: employee || null
       };
-      const storage = rememberMe ? localStorage : sessionStorage;
-      storage.setItem("user", JSON.stringify(updatedUserObj));
+      localStorage.setItem("user", JSON.stringify(updatedUserObj));
       setUser(updatedUserObj);
 
       if (updatedUserObj) {
@@ -374,8 +371,7 @@ export const AuthProvider = ({ children }) => {
               location: "Office",
             });
             if (checkInRes?.attendance) {
-              const storage = rememberMe ? localStorage : sessionStorage;
-              storage.setItem("attendanceId", checkInRes.attendance._id);
+              localStorage.setItem("attendanceId", checkInRes.attendance._id);
             }
           } catch (checkInErr) {
             console.error("Auto check-in failed after Google login:", checkInErr);
@@ -422,7 +418,7 @@ export const AuthProvider = ({ children }) => {
   }, [fetchBreakStatus]);
 
   // ─── AUTO CHECK-IN ON SESSION RESTORE / GOOGLE OAUTH (ONCE PER DAY) ─────
-  // Covers employees who stay logged in via "Remember me" across days or who
+  // Covers employees who stay logged in across days or who
   // sign in through GoogleAuthCallback (which bypasses AuthContext.login).
   useEffect(() => {
     if (!token || user?.role !== "Employee") return;

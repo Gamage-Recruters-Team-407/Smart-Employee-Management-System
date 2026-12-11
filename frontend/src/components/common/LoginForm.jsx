@@ -54,7 +54,6 @@ const AuthForm = ({
     email: "",
     password: "",
     confirmPassword: "",
-    rememberMe: false
   });
   const [showPassword, setShowPassword] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
@@ -91,8 +90,8 @@ const AuthForm = ({
   };
 
   const handleChange = (e) => {
-    const { name, value, type, checked } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: type === "checkbox" ? checked : value }));
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: value }));
     if (fieldErrors[name]) setFieldErrors((prev) => ({ ...prev, [name]: "" }));
     if (error) onClearError();
   };
@@ -108,7 +107,7 @@ const AuthForm = ({
     if (isSignUp) {
       onSubmit({ name: formData.name.trim(), email: formData.email.trim(), password: formData.password });
     } else {
-      onSubmit({ email: formData.email.trim(), password: formData.password, rememberMe: formData.rememberMe });
+      onSubmit({ email: formData.email.trim(), password: formData.password });
     }
   };
 
@@ -268,19 +267,9 @@ const AuthForm = ({
         </div>
       )}
 
-      {/* Remember me & Forgot Password (Sign In) */}
+      {/* Forgot Password (Sign In) */}
       {!isSignUp && (
-        <div className="flex items-center justify-between text-sm py-1">
-          <label className="flex items-center gap-2 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              name="rememberMe"
-              checked={formData.rememberMe}
-              onChange={handleChange}
-              className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-gray-300 accent-indigo-600"
-            />
-            <span className="text-gray-600 text-xs font-medium">Remember me</span>
-          </label>
+        <div className="flex items-center justify-end text-sm py-1">
           {/* Uses React Router Link instead of modal */}
           <Link
             to="/forgot-password"
