@@ -85,11 +85,11 @@ const Dashboard = () => {
   // Avatar 
   const initials = userName
     ? userName
-        .split(" ")
-        .map((n) => n[0])
-        .join("")
-        .toUpperCase()
-        .slice(0, 2)
+      .split(" ")
+      .map((n) => n[0])
+      .join("")
+      .toUpperCase()
+      .slice(0, 2)
     : "U";
 
   // ─── PROFILE PICTURE ──────────────────────────────────────────────────────
@@ -106,19 +106,19 @@ const Dashboard = () => {
   // ─── FETCH TODAY'S ATTENDANCE ──────────────────────────────────────────────
   const fetchTodayAttendance = useCallback(async () => {
     if (!isMountedRef.current) return;
-    
+
     try {
       const response = await API.get("/attendance/today");
       const data = response.data?.data || response.data || {};
-      
+
       console.log('📋 Attendance data:', data);
-      
+
       if (data && data.status) {
         const hasCheckedIn = !!data.checkInTime;
         setIsAttendanceMarked(hasCheckedIn);
         setAttendanceTime(data.checkInTime || null);
         setAttendanceStatusText(data.status || null);
-        
+
         console.log(`✅ Attendance status: ${hasCheckedIn ? 'Marked' : 'Not marked'}`);
         console.log(`   Status: ${data.status || 'N/A'}, Time: ${data.checkInTime || 'N/A'}`);
       } else {
@@ -156,7 +156,7 @@ const Dashboard = () => {
     const hours = now.getHours();
     const minutes = now.getMinutes();
     const timeInMinutes = hours * 60 + minutes;
-    
+
     if (timeInMinutes < 8 * 60 + 30) {
       return { status: "before", message: "Working hours start at 8:30 AM" };
     } else if (timeInMinutes > 17 * 60 + 30) {
@@ -171,9 +171,9 @@ const Dashboard = () => {
   // ─── ATTENDANCE MARK FUNCTION ──────────────────────────────────────────────
   const markAttendance = async () => {
     if (!isEmployee) {
-      setAttendanceMessage({ 
-        type: "error", 
-        text: "Attendance marking is only available for Employees." 
+      setAttendanceMessage({
+        type: "error",
+        text: "Attendance marking is only available for Employees."
       });
       return;
     }
@@ -184,9 +184,9 @@ const Dashboard = () => {
     }
 
     if (isAttendanceMarked) {
-      setAttendanceMessage({ 
-        type: "warning", 
-        text: `✅ Attendance already marked at ${attendanceTime || 'N/A'} (${attendanceStatusText || 'Present'})` 
+      setAttendanceMessage({
+        type: "warning",
+        text: `✅ Attendance already marked at ${attendanceTime || 'N/A'} (${attendanceStatusText || 'Present'})`
       });
       return;
     }
@@ -199,14 +199,14 @@ const Dashboard = () => {
       const hours = now.getHours();
       const minutes = now.getMinutes();
       const timeInMinutes = hours * 60 + minutes;
-      
+
       const startTime = 8 * 60 + 30;
       const endTime = 17 * 60 + 30;
-      
+
       if (timeInMinutes < startTime || timeInMinutes > endTime) {
-        setAttendanceMessage({ 
-          type: "error", 
-          text: `⏰ Attendance can only be marked between 8:30 AM and 5:30 PM. Current time: ${now.toLocaleTimeString()}` 
+        setAttendanceMessage({
+          type: "error",
+          text: `⏰ Attendance can only be marked between 8:30 AM and 5:30 PM. Current time: ${now.toLocaleTimeString()}`
         });
         setAttendanceLoading(false);
         return;
@@ -223,12 +223,12 @@ const Dashboard = () => {
       });
 
       const data = response.data || response;
-      
+
       if (data.success || data.status) {
         setIsAttendanceMarked(true);
         setAttendanceTime(data.checkInTime || now.toLocaleTimeString());
         setAttendanceStatusText(data.status || statusText);
-        
+
         setAttendanceMessage({
           type: data.status === "Late" ? "warning" : "success",
           text: `${data.status === "Late" ? "⚠️" : "✅"} Attendance marked: ${data.status || statusText} at ${data.checkInTime || now.toLocaleTimeString()}`,
@@ -242,7 +242,7 @@ const Dashboard = () => {
       }
     } catch (error) {
       console.error("Attendance marking error:", error);
-      
+
       if (error.response?.data?.message?.includes("already")) {
         setIsAttendanceMarked(true);
         setAttendanceMessage({
@@ -303,13 +303,13 @@ const Dashboard = () => {
   // ─── EFFECT: FETCH ATTENDANCE ON MOUNT ─────────────────────────────────────
   useEffect(() => {
     isMountedRef.current = true;
-    
+
     const timerId = setTimeout(() => {
       if (isMountedRef.current && fetchAttendanceRef.current) {
         fetchAttendanceRef.current();
       }
     }, 0);
-    
+
     return () => {
       clearTimeout(timerId);
       isMountedRef.current = false;
@@ -379,14 +379,13 @@ const Dashboard = () => {
     return (
       <div className="relative flex items-center gap-2 px-2 py-0.5 bg-gray-50 border border-gray-200 rounded-lg">
         <span className="text-[11px] font-bold text-gray-550 hidden md:inline">Attendance:</span>
-        
+
         {isAttendanceMarked ? (
           <div className="flex items-center gap-1.5">
-            <span className={`text-[9px] px-1.5 py-0.25 rounded-full font-bold border whitespace-nowrap ${
-              isLate 
-                ? 'bg-amber-50 text-amber-700 border-amber-200' 
-                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-            }`}>
+            <span className={`text-[9px] px-1.5 py-0.25 rounded-full font-bold border whitespace-nowrap ${isLate
+              ? 'bg-amber-50 text-amber-700 border-amber-200'
+              : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+              }`}>
               {isLate ? "⚠️ Late" : "✅ Present"}
             </span>
             <span className="text-[11px] font-mono text-gray-500 flex items-center gap-0.5">
@@ -399,16 +398,15 @@ const Dashboard = () => {
             {timeStatus.message}
           </span>
         )}
-        
+
         {!isAttendanceMarked && (
           <button
             onClick={markAttendance}
             disabled={attendanceLoading || !loginAllowed}
-            className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold transition-all whitespace-nowrap ${
-              !loginAllowed 
-                ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                : 'bg-indigo-650 hover:bg-indigo-700 text-white'
-            }`}
+            className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold transition-all whitespace-nowrap ${!loginAllowed
+              ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
+              : 'bg-indigo-650 hover:bg-indigo-700 text-white'
+              }`}
           >
             <CheckCircle size={11} />
             {attendanceLoading ? "Marking..." : "Mark Attendance"}
@@ -416,11 +414,10 @@ const Dashboard = () => {
         )}
 
         {attendanceMessage && (
-          <div className={`absolute top-full mt-1 right-0 z-50 p-1.5 rounded-lg text-[10px] shadow-lg border whitespace-nowrap ${
-            attendanceMessage.type === "success" ? "bg-green-50 text-green-700 border-green-200" :
+          <div className={`absolute top-full mt-1 right-0 z-50 p-1.5 rounded-lg text-[10px] shadow-lg border whitespace-nowrap ${attendanceMessage.type === "success" ? "bg-green-50 text-green-700 border-green-200" :
             attendanceMessage.type === "warning" ? "bg-amber-50 text-amber-700 border-amber-200" :
-            "bg-red-50 text-red-700 border-red-200"
-          }`}>
+              "bg-red-50 text-red-700 border-red-200"
+            }`}>
             {attendanceMessage.text}
           </div>
         )}
@@ -430,10 +427,10 @@ const Dashboard = () => {
   return (
     <div className="flex h-screen bg-gray-100 overflow-hidden">
       <Sidebar
-  isOpen={sidebarOpen}
-  onClose={() => setSidebarOpen(false)}
-  toggle={() => setSidebarOpen((prev) => !prev)}
-/>
+        isOpen={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
+        toggle={() => setSidebarOpen((prev) => !prev)}
+      />
 
       <div className="flex-1 flex flex-col overflow-hidden min-w-0">
         {/* ─── HEADER / NAVBAR SECTION ──────────────────────────────────────── */}
@@ -456,16 +453,16 @@ const Dashboard = () => {
                 <div className="flex items-center gap-2">
                   <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-gradient-to-r from-indigo-500 to-purple-600 flex items-center justify-center text-white font-bold text-[11px] sm:text-xs select-none ring-2 ring-indigo-100 flex-shrink-0">
                     {profilePicture ? (
-                      <img 
-                        src={profilePicture} 
-                        alt="Profile" 
+                      <img
+                        src={profilePicture}
+                        alt="Profile"
                         className="w-full h-full rounded-full object-cover"
                       />
                     ) : (
                       initials
                     )}
                   </div>
-                  
+
                   <div className="text-right hidden sm:block leading-tight">
                     <p className="font-semibold text-gray-800 text-xs">{userName}</p>
                     <p className="text-[10px] text-gray-500">{userRole}</p>

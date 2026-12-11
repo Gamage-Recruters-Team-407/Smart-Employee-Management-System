@@ -1,5 +1,6 @@
 import Attendance from '../models/Attendance.js';
 import Employee from '../models/Employee.js';
+import User from '../models/User.js';
 import { getEmployeeIdForRequest } from '../utils/employeeUserLink.js';
 
 // Live presence is published by the browser through Supabase Realtime.
@@ -837,13 +838,38 @@ export const getAdminSummary = async (req, res) => {
     const { date } = req.query;
     const targetDate = date || getZonedDateString();
 
-    const employees = await Employee.find({})
-      .select('_id firstName lastName employeeId userId department designation role')
-      .lean();
+    const [employees, unapprovedUsers, attendanceRecords] = await Promise.all([
+      Employee.find({})
+        .select('_id firstName lastName email employeeId userId department designation role')
+        .lean(),
+      User.find({ approvalStatus: { $in: ['rejected', 'pending'] } })
+        .select('_id email')
+        .lean(),
+      Attendance.find({
+        date: targetDate
+      }).lean()
+    ]);
 
-    const attendanceRecords = await Attendance.find({
-      date: targetDate
-    }).lean();
+    // Exclude employees whose linked user account is rejected or still pending approval
+    const excludedUserIds = new Set(
+      unapprovedUsers.map((u) => String(u._id))
+    );
+    const excludedEmails = new Set(
+      unapprovedUsers
+        .map((u) => String(u.email || '').toLowerCase().trim())
+        .filter(Boolean)
+    );
+
+    const eligibleEmployees = employees.filter((emp) => {
+      if (emp.userId && excludedUserIds.has(String(emp.userId))) {
+        return false;
+      }
+      const empEmail = String(emp.email || '').toLowerCase().trim();
+      if (empEmail && excludedEmails.has(empEmail)) {
+        return false;
+      }
+      return true;
+    });
 
     // Build a Map for O(1) lookup instead of O(N) .find() per employee
     const attendanceMap = new Map();
@@ -852,19 +878,23 @@ export const getAdminSummary = async (req, res) => {
       attendanceMap.set(key, att);
     }
 
-    const result = employees.map(emp => {
+    const result = eligibleEmployees.map(emp => {
       const record = attendanceMap.get(emp._id.toString()) || null;
 
       // Compute onlineStatus purely from DB fields (checkIn / checkOut / breakType).
       // The admin UI overrides this with Supabase Presence for the live dashboard.
       const derivedOnlineStatus = computeOnlineStatus(record || {});
+      const fullName = `${emp.firstName || ''} ${emp.lastName || ''}`.trim();
 
       return {
         _id: record?._id || `att_${emp._id}`,
+        employeeMongoId: emp._id.toString(),
         employeeId: emp.employeeId,
         userId: emp.userId ? emp.userId.toString() : null,
-        employeeName: `${emp.firstName} ${emp.lastName}`,
-        name: `${emp.firstName} ${emp.lastName}`,
+        firstName: emp.firstName,
+        lastName: emp.lastName,
+        employeeName: fullName,
+        name: fullName,
         role: emp.role,
         designation: emp.designation,
         department: emp.department || '—',

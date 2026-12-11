@@ -59,7 +59,7 @@ const Login = () => {
           return;
         }
       } else {
-        await login(data.email, data.password, data.rememberMe);
+        await login(data.email, data.password);
       }
 
       const from = location.state?.from?.pathname || "/";

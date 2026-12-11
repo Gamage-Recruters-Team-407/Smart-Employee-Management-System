@@ -1,6 +1,6 @@
 /**
  * Reads JWT from the same storage keys used by AuthContext after login:
- * - "token" in localStorage (Remember me) or sessionStorage (default session)
+ * - "token" in localStorage or sessionStorage
  * - optional fallback: user.token inside stored "user" JSON
  */
 export const getAuthToken = () => {
